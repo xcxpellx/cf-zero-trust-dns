@@ -1420,10 +1420,42 @@ def _enable_dpi():
             pass
 
 
+def _log_crash(text):
+    """Пишет traceback в ~/.cloudflare_dns_setup/crash.log (для оконной сборки без консоли)."""
+    try:
+        path = CORE.get_default_config_path().parent / "crash.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(time.strftime("[%Y-%m-%d %H:%M:%S]\n") + (text or "") + "\n\n")
+        return str(path)
+    except Exception:
+        return ""
+
+
 def run_desktop() -> None:
     """Запускает окно приложения (блокируется до закрытия)."""
+    import traceback
+
     _enable_dpi()
-    root = tk.Tk()
-    app = DesktopApp(root)
+    try:
+        root = tk.Tk()
+    except Exception:
+        _log_crash(traceback.format_exc())
+        raise
+
+    def _report(exc_type, exc_value, exc_tb):
+        text = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        path = _log_crash(text)
+        try:
+            app.log("Ошибка интерфейса: " + str(exc_value) + (f" (лог: {path})" if path else ""), "bad")
+        except Exception:
+            pass
+
+    root.report_callback_exception = _report
+    try:
+        app = DesktopApp(root)
+    except Exception:
+        path = _log_crash(traceback.format_exc())
+        raise RuntimeError(f"Ошибка запуска интерфейса. Подробности в {path}") from None
     app.log(f"Cloudflare DNS Manager v{CORE.APP_VERSION} — готово", "ok")
     root.mainloop()

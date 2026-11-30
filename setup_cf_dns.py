@@ -2206,7 +2206,31 @@ def main():
         import cf_desktop
         cf_desktop.run_desktop()
     except Exception as e:  # noqa: BLE001
-        print(f"[!] Не удалось открыть окно приложения: {e}\n    Запускаю консольное меню.")
+        import traceback as _tb
+        detail = _tb.format_exc()
+        log_path = ""
+        try:
+            p = get_default_config_path().parent / "crash.log"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("[%Y-%m-%d %H:%M:%S] GUI startup\n") + detail + "\n\n")
+            log_path = str(p)
+        except Exception:
+            pass
+        # Пытаемся показать ошибку пользователю (в оконной сборке нет консоли)
+        try:
+            import tkinter as _tk
+            from tkinter import messagebox as _mb
+            _r = _tk.Tk()
+            _r.withdraw()
+            _mb.showerror(
+                "Cloudflare DNS Manager",
+                f"Не удалось открыть окно приложения.\n\n{e}\n\n"
+                + (f"Подробности: {log_path}" if log_path else "")
+                + "\n\nЗапускаю консольное меню.")
+            _r.destroy()
+        except Exception:
+            print(detail)
         main_cli()
 
 
