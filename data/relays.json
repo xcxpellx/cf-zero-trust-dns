@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "updated": "2026-11-30",
+  "presets": [
+    {
+      "ip": "31.58.216.201",
+      "label": "Основной быстрый SNI-релей (Claude, Grok, ChatGPT, Gemini, Cursor, Geo, Spotify)",
+      "kind": "sni"
+    },
+    {
+      "ip": "109.120.187.249",
+      "label": "SNI-релей #2 (Gemini, Civitai, AI Media & Dev, Claude, ChatGPT, Spotify)",
+      "kind": "sni"
+    },
+    {
+      "ip": "91.108.243.78",
+      "label": "Универсальный SNI-релей Bezmezhau (все AI, Civitai, Geo, Spotify)",
+      "kind": "sni"
+    },
+    {
+      "ip": "217.60.179.6",
+      "label": "Резервный SNI-релей malw.link (Claude, Grok, ChatGPT, Gemini, Geo, Spotify)",
+      "kind": "sni"
+    },
+    {
+      "ip": "108.156.22.80",
+      "label": "Amazon CloudFront (для SoundCloud, основной)",
+      "kind": "cloudfront"
+    },
+    {
+      "ip": "52.84.150.39",
+      "label": "Amazon CloudFront (для SoundCloud, резервный)",
+      "kind": "cloudfront"
+    }
+  ]
+}

@@ -272,6 +272,20 @@ INDEX_HTML = r"""<!doctype html>
       </div>
 
       <div class="panel">
+        <div class="panel-head"><h2>Данные: группы и Relay IP</h2><span class="panel-meta" id="data-meta"></span></div>
+        <p class="muted small" style="margin-top:-6px">
+          Списки групп и релеев лежат в репозитории отдельно от приложения (<code>data/groups.json</code>,
+          <code>data/relays.json</code>) — их можно обновлять без пересборки <code>.exe</code>.
+          Локальные правки доменов и релеев всегда важнее данных из репозитория.
+        </p>
+        <div class="row">
+          <button id="data-sync" class="btn-orange">Загрузить последние данные из репозитория</button>
+          <button id="data-export" class="btn-ghost">Экспортировать в JSON</button>
+        </div>
+        <pre id="data-out" class="out">Здесь появится результат.</pre>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><h2>Обновления</h2></div>
         <div class="row">
           <button id="upd-check" class="btn-orange">Проверить новый релиз</button>
@@ -658,6 +672,7 @@ function renderAll(){
   renderDomains();
   renderRelays(groups, st.presets || []);
   renderLastDiag(st.last_diag);
+  renderDataStatus(st);
   renderProfile(st.profile);
 }
 
@@ -1049,10 +1064,60 @@ $("upd-sync").addEventListener("click", async () => {
   $("upd-out").textContent = "Синхронизация…";
   try{
     const r = await api("/api/updates/sync");
-    $("upd-out").textContent = "Синхронизировано групп: " + r.count;
-    log("Списки синхронизированы: " + r.count, "ok");
+    $("upd-out").textContent = "Синхронизировано групп: " + r.count + ", Relay IP: " + r.presets +
+      (r.updated ? (" (версия от " + r.updated + ")") : "");
+    log("Списки синхронизированы: " + r.count + " групп", "ok");
     await refresh();
   }catch(e){ $("upd-out").textContent = "Ошибка: " + (e.message || e); fail(e); }
+});
+
+/* ---------------- данные из репозитория ---------------- */
+function renderDataStatus(st){
+  const d = st.data_status || {};
+  const el2 = $("data-meta");
+  if (!el2) return;
+  if (d.source === "repo") {
+    el2.textContent = "данные из репозитория" + (d.updated ? (" · " + d.updated) : "") +
+      (d.fetched_at ? (" · скачано " + d.fetched_at) : "");
+  } else {
+    el2.textContent = "встроенные значения";
+  }
+}
+
+$("data-sync").addEventListener("click", async () => {
+  $("data-out").textContent = "Загрузка data/groups.json и data/relays.json…";
+  openLog();
+  try{
+    const r = await api("/api/updates/sync");
+    $("data-out").textContent =
+      "✓ Данные обновлены из репозитория\n" +
+      "  групп: " + r.count + "\n  Relay IP: " + r.presets + "\n" +
+      (r.updated ? "  версия данных: " + r.updated + "\n" : "") +
+      "\nЛокальные правки доменов и релеев сохранены — они приоритетнее.\n" +
+      "Примените изменения к Cloudflare кнопкой «Быстрая настройка».";
+    log("Данные из репозитория: " + r.count + " групп, " + r.presets + " релеев", "ok");
+    await refresh();
+  }catch(e){ $("data-out").textContent = "Ошибка: " + (e.message || e); fail(e); }
+});
+
+$("data-export").addEventListener("click", async () => {
+  try{
+    const r = await api("/api/data/export");
+    const payload = r.payload;
+    const groups = JSON.stringify({schema: payload.schema, updated: payload.updated, groups: payload.groups}, null, 2);
+    const relays = JSON.stringify({schema: payload.schema, updated: payload.updated, presets: payload.presets}, null, 2);
+    const blob = new Blob(
+      ["## data/groups.json\n```json\n" + groups + "\n```\n\n## data/relays.json\n```json\n" + relays + "\n```\n"],
+      {type: "text/markdown"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cf-data-" + (payload.updated || "export") + ".md";
+    document.body.appendChild(a); a.click(); a.remove();
+    $("data-out").textContent = "✓ Экспортировано групп: " + payload.groups.length +
+      ", Relay IP: " + payload.presets.length + "\nФайл скачан: " + a.download +
+      "\nСкопируйте блоки в data/groups.json и data/relays.json репозитория.";
+    log("Данные экспортированы", "ok");
+  }catch(e){ $("data-out").textContent = "Ошибка: " + (e.message || e); fail(e); }
 });
 
 /* ---------------- boot ---------------- */

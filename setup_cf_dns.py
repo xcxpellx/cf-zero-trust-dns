@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.7.2"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -465,6 +465,205 @@ RELAY_PRESETS = [
 
 
 # ==============================================================================
+# ВНЕШНИЕ ДАННЫЕ: ГРУППЫ ДОМЕНОВ И RELAY IP ОТДЕЛЬНО ОТ ПРИЛОЖЕНИЯ
+# ==============================================================================
+# Списки хранятся в репозитории в data/groups.json и data/relays.json.
+# Их можно править и коммитить без пересборки .exe: приложение скачивает
+# JSON и применяет как новые значения по умолчанию (локальные правки
+# пользователя при этом остаются приоритетнее).
+
+DATA_SCHEMA = 1
+DATA_BASE_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/data"
+DATA_GROUPS_URL = f"{DATA_BASE_URL}/groups.json"
+DATA_RELAYS_URL = f"{DATA_BASE_URL}/relays.json"
+
+
+def get_data_cache_path() -> Path:
+    return Path.home() / ".cloudflare_dns_setup" / "data.json"
+
+
+def _valid_group_item(item) -> dict | None:
+    if not isinstance(item, dict):
+        return None
+    list_name = str(item.get("list_name") or "").strip()
+    if not list_name or not re.match(r"^[A-Za-z0-9_\-]+$", list_name):
+        return None
+    raw_domains = item.get("domains") or []
+    if not isinstance(raw_domains, list):
+        return None
+    domains = []
+    for raw in raw_domains:
+        dom = normalize_domain(str(raw))
+        if dom and dom not in domains:
+            domains.append(dom)
+    if not domains:
+        return None
+    raw_ips = item.get("override_ips") or []
+    if isinstance(raw_ips, str):
+        raw_ips = [raw_ips]
+    ips = [str(ip).strip() for ip in raw_ips if is_valid_ipv4(str(ip))]
+    if not ips:
+        return None
+    label = str(item.get("label") or list_name)
+    return {
+        "list_name": list_name,
+        "rule_name": str(item.get("rule_name") or f"{label} Override"),
+        "label": label,
+        "domains": domains,
+        "override_ips": ips,
+        "default_enabled": bool(item.get("default_enabled", True)),
+        "probe_domain": normalize_domain(str(item.get("probe_domain") or domains[0])) or domains[0],
+    }
+
+
+def _valid_preset_item(item) -> dict | None:
+    if not isinstance(item, dict):
+        return None
+    ip = str(item.get("ip") or "").strip()
+    if not is_valid_ipv4(ip):
+        return None
+    kind = str(item.get("kind") or "sni").strip().lower()
+    if kind not in ("sni", "cloudfront"):
+        kind = "sni"
+    return {"ip": ip, "label": str(item.get("label") or ip), "kind": kind}
+
+
+def normalize_data_payload(payload: dict) -> dict:
+    """Проверяет и нормализует скачанные данные. Бросает ValueError при мусоре."""
+    if not isinstance(payload, dict):
+        raise ValueError("ожидался JSON-объект")
+    schema = payload.get("schema")
+    if schema is not None and int(schema) > DATA_SCHEMA:
+        raise ValueError(f"неподдерживаемая версия схемы данных: {schema}")
+
+    groups = []
+    for item in payload.get("groups") or []:
+        grp = _valid_group_item(item)
+        if grp:
+            groups.append(grp)
+    presets = []
+    for item in payload.get("presets") or payload.get("relays") or []:
+        preset = _valid_preset_item(item)
+        if preset and all(p["ip"] != preset["ip"] for p in presets):
+            presets.append(preset)
+
+    if not groups:
+        raise ValueError("в данных нет ни одной корректной группы доменов")
+    if not presets:
+        raise ValueError("в данных нет ни одного корректного Relay IP")
+
+    return {
+        "schema": DATA_SCHEMA,
+        "updated": str(payload.get("updated") or ""),
+        "groups": groups,
+        "presets": presets,
+    }
+
+
+def apply_data_payload(payload: dict, save_cache: bool = True) -> dict:
+    """
+    Применяет данные как новые значения ПО УМОЛЧАНИЮ (встроенные списки
+    заменяются на месте). Локальные правки пользователя (domain_overrides /
+    relay_overrides) не затрагиваются и остаются приоритетнее.
+    """
+    data = normalize_data_payload(payload)
+    DEFAULT_DOMAIN_GROUPS[:] = copy.deepcopy(data["groups"])
+    RELAY_PRESETS[:] = copy.deepcopy(data["presets"])
+
+    if save_cache:
+        try:
+            path = get_data_cache_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({
+                "schema": DATA_SCHEMA,
+                "updated": data["updated"],
+                "fetched_at": int(time.time()),
+                "groups": data["groups"],
+                "presets": data["presets"],
+            }, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] Не удалось сохранить кэш данных: {e}")
+
+    return {
+        "groups": len(data["groups"]),
+        "presets": len(data["presets"]),
+        "updated": data["updated"],
+    }
+
+
+def load_data_cache() -> dict | None:
+    """Подхватывает ранее скачанные данные из локального кэша (без сети)."""
+    try:
+        path = get_data_cache_path()
+        if not path.exists():
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return apply_data_payload(payload, save_cache=False)
+    except Exception:
+        return None
+
+
+def fetch_remote_data(timeout: float = 10.0) -> dict:
+    """Скачивает data/groups.json и data/relays.json из репозитория."""
+    result = {"schema": DATA_SCHEMA, "updated": "", "groups": [], "presets": []}
+
+    req = urllib.request.Request(DATA_GROUPS_URL, headers={"User-Agent": f"CloudflareDNS-Setup/{APP_VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        groups_doc = json.loads(resp.read().decode("utf-8"))
+    if isinstance(groups_doc, list):
+        groups_doc = {"groups": groups_doc}
+    result["groups"] = groups_doc.get("groups") or []
+    result["updated"] = str(groups_doc.get("updated") or "")
+
+    req = urllib.request.Request(DATA_RELAYS_URL, headers={"User-Agent": f"CloudflareDNS-Setup/{APP_VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        relays_doc = json.loads(resp.read().decode("utf-8"))
+    if isinstance(relays_doc, list):
+        relays_doc = {"presets": relays_doc}
+    result["presets"] = relays_doc.get("presets") or relays_doc.get("relays") or []
+    return result
+
+
+def refresh_data_from_repo(timeout: float = 10.0) -> dict:
+    """Скачивает и сразу применяет данные из репозитория."""
+    return apply_data_payload(fetch_remote_data(timeout=timeout))
+
+
+def export_data_payload() -> dict:
+    """Текущие группы и пресеты в формате data/*.json — для коммита в репозиторий."""
+    return {
+        "schema": DATA_SCHEMA,
+        "updated": time.strftime("%Y-%m-%d"),
+        "app_version": APP_VERSION,
+        "groups": copy.deepcopy(DEFAULT_DOMAIN_GROUPS),
+        "presets": copy.deepcopy(RELAY_PRESETS),
+    }
+
+
+def get_data_status() -> dict:
+    """Откуда взяты текущие базовые списки: встроенные значения или кэш из репо."""
+    try:
+        path = get_data_cache_path()
+        if path.exists():
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            fetched = meta.get("fetched_at")
+            when = time.strftime("%d.%m.%Y %H:%M", time.localtime(fetched)) if fetched else ""
+            return {"source": "repo", "updated": str(meta.get("updated") or ""),
+                    "fetched_at": when, "cache_path": str(path)}
+    except Exception:
+        pass
+    return {"source": "bundled", "updated": "", "fetched_at": "", "cache_path": str(get_data_cache_path())}
+
+
+# При старте подхватываем кэш (если он есть), чтобы не требовать сети.
+try:
+    load_data_cache()
+except Exception:
+    pass
+
+
+
+# ==============================================================================
 # ЛОКАЛЬНАЯ КОНФИГУРАЦИЯ (ПРОФИЛЬ, КАСТОМНЫЕ ДОМЕНЫ, ГРУППЫ И РЕЛЕИ)
 # ==============================================================================
 
@@ -793,17 +992,12 @@ def parse_remote_definitions(script_source: str) -> dict:
 
 
 def sync_definitions_from_github(cfg: AppConfig) -> int:
-    req = urllib.request.Request(RAW_SCRIPT_URL, headers={"User-Agent": f"CloudflareDNS-Setup/{APP_VERSION}"})
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        source = resp.read().decode("utf-8")
-    parsed = parse_remote_definitions(source)
-    updated = 0
-    for lname, grp in parsed.items():
-        cfg.domain_overrides[lname] = list(grp["domains"])
-        cfg.relay_overrides[lname] = list(grp["override_ips"])
-        updated += 1
-    cfg.save()
-    return updated
+    """
+    Подтягивает свежие группы доменов и Relay IP из data/*.json репозитория.
+    Возвращает число групп. Совместимое имя для меню и автообновления.
+    """
+    info = refresh_data_from_repo(timeout=12.0)
+    return int(info.get("groups", 0))
 
 
 def download_file_bytes(url: str, timeout: float = 30.0) -> bytes:
@@ -1774,7 +1968,8 @@ def menu_updates(cfg: AppConfig):
     print(f"  ПРОВЕРКА ОБНОВЛЕНИЙ (текущая версия: v{APP_VERSION})")
     print("=" * 68)
     print("  1. Проверить новый релиз на GitHub и обновить скрипт / .exe")
-    print("  2. Подтянуть свежие списки доменов и Relay IP из GitHub (без перекачки .exe)")
+    print("  2. Подтянуть свежие списки доменов и Relay IP из репозитория (data/*.json)")
+    print("  3. Экспортировать текущие группы и Relay IP в JSON (для коммита в репо)")
     print("  0. Назад")
     choice = safe_input("\nВаш выбор: ").strip()
     if choice == "1":
@@ -1793,11 +1988,40 @@ def menu_updates(cfg: AppConfig):
         pause()
     elif choice == "2":
         try:
-            cnt = sync_definitions_from_github(cfg)
-            print(f"\n  [✓] Синхронизированы домены и Relay IP для {cnt} групп! Примените через '1. Быстрая настройка'.")
+            info = refresh_data_from_repo(timeout=12.0)
+            print(f"\n  [✓] Данные обновлены: групп {info['groups']}, Relay IP {info['presets']}"
+                  + (f" (версия от {info['updated']})" if info.get("updated") else ""))
+            print("      Локальные правки доменов и релеев сохранены — они приоритетнее.")
+            print("      Примените через '1. Быстрая настройка'.")
         except Exception as e:
-            print(f"  [!] Ошибка загрузки списков: {e}")
+            print(f"  [!] Ошибка загрузки данных: {e}")
         pause()
+    elif choice == "3":
+        try:
+            path = export_data_to_file()
+            print(f"\n  [✓] Данные сохранены: {path}")
+            print("      Закоммитьте файл как data/groups.json (группы) или data/relays.json (релеи).")
+        except Exception as e:
+            print(f"  [!] Ошибка экспорта: {e}")
+        pause()
+
+
+def export_data_to_file(directory: Path = None) -> Path:
+    """Сохраняет текущие группы и пресеты в два JSON-файла, готовых для репозитория."""
+    target = Path(directory) if directory else Path.cwd()
+    target.mkdir(parents=True, exist_ok=True)
+    payload = export_data_payload()
+    groups_path = target / "groups.json"
+    relays_path = target / "relays.json"
+    groups_path.write_text(json.dumps({
+        "schema": DATA_SCHEMA, "updated": payload["updated"],
+        "groups": payload["groups"],
+    }, indent=2, ensure_ascii=False), encoding="utf-8")
+    relays_path.write_text(json.dumps({
+        "schema": DATA_SCHEMA, "updated": payload["updated"],
+        "presets": payload["presets"],
+    }, indent=2, ensure_ascii=False), encoding="utf-8")
+    return groups_path
 
 
 def ensure_client(cfg: AppConfig) -> CloudflareGatewaySetup | None:

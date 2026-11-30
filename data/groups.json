@@ -1,0 +1,256 @@
+{
+  "schema": 1,
+  "updated": "2026-11-30",
+  "groups": [
+    {
+      "list_name": "Claude_Domains",
+      "rule_name": "Claude AI Override",
+      "label": "Claude (Anthropic)",
+      "domains": [
+        "claude.ai",
+        "claude.com",
+        "anthropic.com",
+        "claudeusercontent.com"
+      ],
+      "override_ips": [
+        "31.58.216.201"
+      ],
+      "default_enabled": true,
+      "probe_domain": "claude.com"
+    },
+    {
+      "list_name": "Grok_xAI_Domains",
+      "rule_name": "Grok & xAI Override",
+      "label": "Grok / xAI",
+      "domains": [
+        "grok.com",
+        "grok.x.com",
+        "grok.x.ai",
+        "assets.grok.com",
+        "x.ai",
+        "accounts.x.ai",
+        "console.x.ai",
+        "api.x.ai",
+        "assets.x.ai"
+      ],
+      "override_ips": [
+        "31.58.216.201"
+      ],
+      "default_enabled": true,
+      "probe_domain": "grok.com"
+    },
+    {
+      "list_name": "OpenAI_Domains",
+      "rule_name": "OpenAI Backend Override",
+      "label": "OpenAI (ChatGPT & API)",
+      "domains": [
+        "openai.com",
+        "auth.openai.com",
+        "auth0.openai.com",
+        "api.openai.com",
+        "chat.openai.com",
+        "tcr9i.chat.openai.com",
+        "chatgpt.com",
+        "chatgpt.site",
+        "oaistatic.com",
+        "oaiusercontent.com"
+      ],
+      "override_ips": [
+        "31.58.216.201"
+      ],
+      "default_enabled": true,
+      "probe_domain": "chatgpt.com"
+    },
+    {
+      "list_name": "Gemini_Domains",
+      "rule_name": "Google Gemini Override",
+      "label": "Google Gemini, AI Studio & NotebookLM",
+      "domains": [
+        "gemini.google.com",
+        "gemini.google",
+        "geminiweb-pa.clients6.google.com",
+        "bard.google.com",
+        "aistudio.google.com",
+        "makersuite.google.com",
+        "alkalimakersuite-pa.clients6.google.com",
+        "webchannel-alkalimakersuite-pa.clients6.google.com",
+        "alkalicore-pa.clients6.google.com",
+        "generativelanguage.googleapis.com",
+        "proactivebackend-pa.googleapis.com",
+        "robinfrontend-pa.googleapis.com",
+        "deepmind.com",
+        "deepmind.google",
+        "notebooklm.google.com",
+        "notebooklm.google",
+        "notebooklm-pa.googleapis.com",
+        "notebook.google.com",
+        "notebook.google",
+        "notebook-pa.googleapis.com",
+        "jules.google.com",
+        "jules.google",
+        "opal.google.com",
+        "labs.google.com",
+        "labs.google",
+        "aitestkitchen.withgoogle.com",
+        "stitch.withgoogle.com",
+        "flow.google",
+        "ai.google.dev",
+        "generativeai.google"
+      ],
+      "override_ips": [
+        "109.120.187.249"
+      ],
+      "default_enabled": true,
+      "probe_domain": "gemini.google.com"
+    },
+    {
+      "list_name": "Other_AI_Domains",
+      "rule_name": "Other AI Services Override",
+      "label": "AI-IDE и ассистенты (Cursor, Windsurf, Perplexity, ElevenLabs...)",
+      "domains": [
+        "perplexity.ai",
+        "copilot.microsoft.com",
+        "v0.dev",
+        "cursor.com",
+        "cursor.sh",
+        "cursor-cdn.com",
+        "windsurf.com",
+        "codeium.com",
+        "trae.ai",
+        "designer.microsoft.com",
+        "elevenlabs.io",
+        "elevenreader.io",
+        "openrouter.ai",
+        "mistral.ai",
+        "cerebras.ai",
+        "manus.im",
+        "genspark.ai",
+        "kaleido.ai",
+        "remove.bg",
+        "unscreen.com",
+        "pi.ai"
+      ],
+      "override_ips": [
+        "31.58.216.201"
+      ],
+      "default_enabled": true,
+      "probe_domain": "cursor.com"
+    },
+    {
+      "list_name": "AI_Media_Dev_Domains",
+      "rule_name": "AI Media & Dev Override",
+      "label": "Sora, Midjourney, Civitai, Canva, Figma, Notion, JetBrains, Docker",
+      "domains": [
+        "sora.com",
+        "midjourney.com",
+        "civitai.com",
+        "groq.com",
+        "together.ai",
+        "replicate.com",
+        "cohere.com",
+        "canva.com",
+        "figma.com",
+        "notion.so",
+        "notion.com",
+        "notion.site",
+        "notion.new",
+        "jetbrains.com",
+        "jetbrains.ai",
+        "datalore.jetbrains.com",
+        "docker.io"
+      ],
+      "override_ips": [
+        "109.120.187.249"
+      ],
+      "default_enabled": true,
+      "probe_domain": "civitai.com"
+    },
+    {
+      "list_name": "Geo_Domains",
+      "rule_name": "Geo Blocked Services Override",
+      "label": "Зарубежные сервисы (Strava, DeepL, Miro, Linear, Wise...)",
+      "domains": [
+        "strava.com",
+        "deepl.com",
+        "linguee.com",
+        "miro.com",
+        "linear.app",
+        "clickup.com",
+        "atlassian.com",
+        "framer.com",
+        "buymeacoffee.com",
+        "scribd.com",
+        "behance.net",
+        "adobe.io",
+        "autodesk.com",
+        "autocad.com",
+        "sketchup.com",
+        "trimble.com",
+        "mongodb.com",
+        "sentry.io",
+        "ngrok.com",
+        "tailscale.com",
+        "parsec.app",
+        "malwarebytes.com",
+        "avast.com",
+        "dell.com",
+        "amd.com",
+        "oracle.com",
+        "wise.com",
+        "revolut.com",
+        "deezer.com",
+        "last.fm",
+        "themoviedb.org",
+        "tmdb.org",
+        "chess.com",
+        "supercell.com",
+        "clashofclans.com",
+        "xbox.com",
+        "geforcenow.com",
+        "ikea.com",
+        "etsy.com",
+        "bestbuy.com",
+        "dyson.com",
+        "lego.com"
+      ],
+      "override_ips": [
+        "31.58.216.201"
+      ],
+      "default_enabled": true,
+      "probe_domain": "strava.com"
+    },
+    {
+      "list_name": "Spotify_Domains",
+      "rule_name": "Spotify Override",
+      "label": "Spotify (веб-плеер и обложки)",
+      "domains": [
+        "spotify.com",
+        "scdn.co",
+        "spotifycdn.com",
+        "spotifycdn.net",
+        "spotify.design",
+        "spotify.link",
+        "spotify.dev"
+      ],
+      "override_ips": [
+        "109.120.187.249"
+      ],
+      "default_enabled": false,
+      "probe_domain": "open.spotify.com"
+    },
+    {
+      "list_name": "SoundCloud_Domains",
+      "rule_name": "SoundCloud Override",
+      "label": "SoundCloud (быстрый CloudFront IP; для SNI-DPI нужен d2k/z2k или аналог)",
+      "domains": [
+        "soundcloud.com",
+        "sndcdn.com"
+      ],
+      "override_ips": [
+        "108.156.22.80"
+      ],
+      "default_enabled": false,
+      "probe_domain": "soundcloud.com"
+    }
+  ]
+}

@@ -173,6 +173,7 @@ def _state_payload() -> dict:
             "api_ok": bool(connection.get("api_ok")),
         },
         "last_diag": dict(LAST_DIAG) if LAST_DIAG else None,
+        "data_status": CORE.get_data_status(),
         "limits": {"domains_used": total, "domains_limit": 1000},
     }
 
@@ -497,10 +498,24 @@ def api_updates_check(_payload):
 
 def api_updates_sync(_payload):
     try:
-        count = CORE.sync_definitions_from_github(CFG)
+        info = CORE.refresh_data_from_repo(timeout=12.0)
     except Exception as exc:  # noqa: BLE001
-        raise ApiError(f"Ошибка синхронизации: {exc}")
-    return {"ok": True, "count": count}
+        raise ApiError(f"Ошибка загрузки данных: {exc}")
+    return {
+        "ok": True,
+        "count": info["groups"],
+        "presets": info["presets"],
+        "updated": info.get("updated", ""),
+    }
+
+
+def api_data_status(_payload):
+    return {"ok": True, "status": CORE.get_data_status()}
+
+
+def api_data_export(_payload):
+    """Возвращает payload для коммита в data/groups.json и data/relays.json."""
+    return {"ok": True, "payload": CORE.export_data_payload()}
 
 
 ROUTES = {
@@ -524,6 +539,8 @@ ROUTES = {
     "/api/profile/clear": api_profile_clear,
     "/api/updates/check": api_updates_check,
     "/api/updates/sync": api_updates_sync,
+    "/api/data/status": api_data_status,
+    "/api/data/export": api_data_export,
 }
 
 
