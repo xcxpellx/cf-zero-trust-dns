@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -619,6 +619,131 @@ def run_live_diagnostics(groups: list, doh_url: str = ""):
             print(f"  {status_text} | [{state}] {grp['list_name']:22} | {ip:15} | {host}{doh_note}")
 
 
+def relay_candidates_for_group(probe_domain: str) -> list:
+    """
+    Список пресетов Relay IP, подходящих для probe-домена.
+
+    Важно: CloudFront-IP годятся ТОЛЬКО для SoundCloud, а SNI-релеи — для
+    остальных доменов. Смешивать их нельзя: CloudFront на чужом домене
+    отдаёт 403, хотя TLS-рукопожатие проходит.
+    """
+    is_sc = "soundcloud" in (probe_domain or "").lower() or "sndcdn" in (probe_domain or "").lower()
+    want_kind = "cloudfront" if is_sc else "sni"
+    same_kind = [preset["ip"] for preset in RELAY_PRESETS if preset["kind"] == want_kind]
+    if same_kind:
+        return same_kind
+    return [preset["ip"] for preset in RELAY_PRESETS]
+
+
+def probe_with_retry(ip: str, host: str, timeout: float = 3.0, attempts: int = 3) -> bool:
+    """
+    Проверяет релей несколько раз, чтобы единичный сетевой сбой не считался
+    «смертью» узла. Возвращает True, если хотя бы одна попытка успешна.
+    """
+    for attempt in range(max(1, attempts)):
+        if probe_tls_endpoint(ip, host, timeout)[0]:
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(0.6)
+    return False
+
+
+def measure_probe(ip: str, host: str, timeout: float = 3.0):
+    """Возвращает (ok, latency_ms)."""
+    t0 = time.time()
+    ok = probe_tls_endpoint(ip, host, timeout)[0]
+    return ok, (time.time() - t0) * 1000.0
+
+
+def find_best_live_relay(probe_domain: str, candidates: list, exclude: set = None, timeout: float = 3.0) -> str:
+    """Возвращает самый быстрый живой IP из candidates (кроме exclude) или пустую строку."""
+    best_ip, best_ms = "", None
+    for ip in candidates:
+        if exclude and ip in exclude:
+            continue
+        ok, ms = measure_probe(ip, probe_domain, timeout)
+        if ok and (best_ms is None or ms < best_ms):
+            best_ip, best_ms = ip, ms
+    return best_ip
+
+
+def auto_heal_relays(groups: list, cfg: AppConfig, verbose: bool = True) -> int:
+    """
+    Проверяет Relay IP каждой группы и заменяет «мёртвые» узлы на живые из
+    RELAY_PRESETS (проверка по probe_domain группы, с повтором попытки).
+
+    Защита от ложных срабатываний:
+      * каждая проверка повторяется (probe_with_retry);
+      * если недоступны ВСЕ текущие релеи во всех группах, это почти наверняка
+        проблема локальной сети/DNS — изменения не применяются.
+    Возвращает число изменённых групп.
+    """
+    plans = []          # (group, host, alive, dead)
+    total_checked = 0
+    total_dead = 0
+
+    for grp in groups:
+        host = grp.get("probe_domain") or (grp["domains"][0] if grp["domains"] else "")
+        current = list(grp.get("override_ips") or [])
+        if not host or not current:
+            continue
+        alive, dead = [], []
+        for ip in current:
+            total_checked += 1
+            if probe_with_retry(ip, host):
+                alive.append(ip)
+            else:
+                dead.append(ip)
+                total_dead += 1
+        if dead:
+            plans.append((grp, host, alive, dead))
+
+    if not plans:
+        return 0
+
+    if total_checked and total_dead == total_checked:
+        if verbose:
+            print(f"  {yellow('!')} Все {total_checked} релеев недоступны — похоже на проблему "
+                  f"локальной сети/DNS. Автозамена отменена, настройки не изменены.")
+        return 0
+
+    changed = 0
+    for grp, host, alive, dead in plans:
+        new_ips = list(alive)
+        exclude = set(grp.get("override_ips") or []) | set(new_ips)
+        for _ in dead:
+            replacement = find_best_live_relay(host, relay_candidates_for_group(host), exclude=exclude)
+            if not replacement:
+                break
+            new_ips.append(replacement)
+            exclude.add(replacement)
+
+        added = [ip for ip in new_ips if ip not in (grp.get("override_ips") or [])]
+        if not added:
+            if verbose:
+                print(f"  {red('✗')} {grp['list_name']}: живого релея для {host} не найдено — оставлено как есть.")
+            continue
+
+        removed = [ip for ip in (grp.get("override_ips") or []) if ip not in new_ips]
+
+        # Контрольная перепроверка: если «мёртвый» узел на самом деле ожил,
+        # не трогаем группу — защита от ложных срабатываний и «дрожания» релеев.
+        if removed and any(probe_with_retry(ip, host, attempts=2) for ip in removed):
+            if verbose:
+                print(f"  {yellow('!')} {grp['list_name']}: узел {', '.join(removed)} снова отвечает — оставлен.")
+            continue
+
+        cfg.relay_overrides[grp["list_name"]] = new_ips
+        grp["override_ips"] = list(new_ips)
+        changed += 1
+        if verbose:
+            print(f"  {green('✓')} {grp['list_name']}: {', '.join(removed)} -> {', '.join(added)}")
+
+    if changed:
+        cfg.save()
+    return changed
+
+
 # ==============================================================================
 # ОБНОВЛЕНИЯ (GITHUB RELEASES + БЕЗОПАСНОЕ ПОДТЯГИВАНИЕ СПИСКОВ ЧЕРЕЗ AST)
 # ==============================================================================
@@ -857,7 +982,7 @@ class CloudflareGatewaySetup:
             except Exception as e:
                 print(f"  [!] Пропущен список '{list_name}' (возможно, используется в другом правиле): {e}")
 
-    def maybe_prompt_cleanup(self):
+    def maybe_prompt_cleanup(self, interactive: bool = True):
         rules_res = self._api_call("rules")
         existing_rules = rules_res.get("result") or []
         dns_rules_count = sum(1 for r in existing_rules if "dns" in (r.get("filters") or []))
@@ -870,6 +995,9 @@ class CloudflareGatewaySetup:
             return
 
         print(f"\n[?] На аккаунте найдены существующие настройки (DNS-правил: {dns_rules_count}, списков доменов: {domain_lists_count}).")
+        if not interactive:
+            print("    -> Неинтерактивный режим: существующие настройки сохранены, обновляем поверх.")
+            return
         print("    1 — Оставить как есть и обновить/добавить наши правила (по умолчанию)")
         print("    2 — Удалить все старые DNS-правила и списки перед настройкой")
         print("        (ваша точка DNS и адреса DoH/DoT при этом сохранятся)")
@@ -1054,13 +1182,13 @@ class CloudflareGatewaySetup:
             print(f"  DoH: https://{sub}.cloudflare-gateway.com/dns-query")
             print(f"  DoT: {sub}.cloudflare-gateway.com")
 
-    def run(self, groups: list = None, interactive_groups: bool = False):
+    def run(self, groups: list = None, interactive_groups: bool = False, interactive_cleanup: bool = True):
         groups = groups if groups is not None else DEFAULT_DOMAIN_GROUPS
         print("\n[1/4] Проверка подключения к Cloudflare Zero Trust...")
         self.verify_token()
         print("      Авторизация успешна!")
 
-        self.maybe_prompt_cleanup()
+        self.maybe_prompt_cleanup(interactive=interactive_cleanup)
         if interactive_groups:
             enabled_states = select_enabled_groups(groups)
         else:
@@ -1519,13 +1647,22 @@ def menu_edit_relays(cfg: AppConfig):
         for idx, grp in enumerate(groups, start=1):
             ips = ", ".join(grp["override_ips"])
             print(f"  {idx}. {grp['list_name']:24} -> {ips}")
-        print("\n  A. Заменить конкретный IP сразу во всех группах (если узел лёг)")
+        print("\n  H. Автоматически заменить все мёртвые релеи на живые")
+        print("  A. Заменить конкретный IP сразу во всех группах (если узел лёг)")
         print("  R. Сбросить все Relay IP к значениям по умолчанию")
         print("  0. Назад в главное меню")
 
-        choice = safe_input(f"\nВыберите группу [1–{len(groups)}], A, R или 0: ").strip().lower()
+        choice = safe_input(f"\nВыберите группу [1–{len(groups)}], H, A, R или 0: ").strip().lower()
         if choice in ("0", ""):
             break
+        if choice == "h":
+            healed = auto_heal_relays(groups, cfg)
+            if healed:
+                print(f"\n  [✓] Мёртвые релеи заменены на живые в {healed} группе(ах). Примените через '1. Быстрая настройка'.")
+            else:
+                print("\n  [✓] Все текущие Relay IP отвечают — замены не требуются.")
+            pause()
+            continue
         if choice == "r":
             cfg.relay_overrides = {}
             cfg.save()
@@ -1670,7 +1807,7 @@ def ensure_client(cfg: AppConfig) -> CloudflareGatewaySetup | None:
     return CloudflareGatewaySetup(aid, tok)
 
 
-def main():
+def main_cli():
     init_console()
     cfg = AppConfig()
     profile_connected = False
@@ -1693,10 +1830,10 @@ def main():
         print(f"  Cloudflare Zero Trust Gateway DNS (v{APP_VERSION})")
         print(f"  Профиль: {prof_str} | Активных групп: {active_cnt}/{len(groups)}")
         print("=" * 68)
-        print("  1. Быстрая настройка (применить правила в Cloudflare и получить DNS)")
+        print("  1. Быстрая настройка (автозамена мёртвых релеев, применить правила, выдать DNS)")
         print("  2. Редактирование доменов и выбор групп (вкл/выкл, добавить/своя группа)")
         print("  3. Редактирование Relay IP (выбор из списка или свой IPv4)")
-        print("  4. Живая диагностика (проверка текущих Relay IP и DoH)")
+        print("  4. Живая диагностика (проверка и автозамена мёртвых Relay IP, DoH)")
         print("  5. Статус Cloudflare и очистка правил")
         print("  6. Профиль Cloudflare (запомнить / сменить / удалить ID и Token)")
         print("  7. Проверить обновления (обновить .exe / подтянуть свежие списки)")
@@ -1715,6 +1852,9 @@ def main():
                 client = ensure_client(cfg)
                 if client:
                     clear_screen()
+                    healed = auto_heal_relays(groups, cfg)
+                    if healed:
+                        groups = cfg.build_groups()
                     client.run(groups=groups, interactive_groups=False)
                     profile_connected = True
                     pause("\nНажмите Enter, чтобы вернуться в главное меню...")
@@ -1731,6 +1871,11 @@ def main():
                     except Exception:
                         pass
                 run_live_diagnostics(groups, doh_url=doh_url)
+                healed = auto_heal_relays(groups, cfg)
+                if healed:
+                    print(f"\n  [✓] Мёртвые релеи заменены на живые в {healed} группе(ах). Примените через '1. Быстрая настройка'.")
+                else:
+                    print("\n  [✓] Все текущие Relay IP отвечают — замены не требуются.")
                 pause("\nНажмите Enter, чтобы вернуться в главное меню...")
             elif choice == "5":
                 client = ensure_client(cfg)
@@ -1755,6 +1900,61 @@ def main():
                 profile_connected = False
             print(f"\n[!] Ошибка: {e}")
             pause("\nНажмите Enter, чтобы вернуться в главное меню...")
+
+
+HELP_TEXT = """Cloudflare Zero Trust Gateway DNS Setup
+
+Использование:
+  setup_cf_dns.py                запустить локальную веб-панель (по умолчанию)
+  setup_cf_dns.py --cli          запустить старое консольное меню
+  setup_cf_dns.py --port 8080    веб-панель на заданном порту (0 = свободный)
+  setup_cf_dns.py --no-browser   не открывать браузер автоматически
+  setup_cf_dns.py --version      показать версию
+  setup_cf_dns.py --help         эта справка
+"""
+
+
+def main():
+    init_console()
+    args = sys.argv[1:]
+
+    if "--help" in args or "-h" in args:
+        print(HELP_TEXT)
+        return
+    if "--version" in args or "-V" in args:
+        print(f"CloudflareDNS Setup v{APP_VERSION}")
+        return
+
+    # Консольный режим: --cli / -c
+    if "--cli" in args or "-c" in args:
+        main_cli()
+        return
+
+    # Параметры веб-режима
+    port = 0
+    open_browser = True
+    for i, arg in enumerate(args):
+        if arg == "--no-browser":
+            open_browser = False
+        elif arg == "--port" and i + 1 < len(args):
+            try:
+                port = int(args[i + 1])
+            except ValueError:
+                port = 0
+        elif arg.startswith("--port="):
+            try:
+                port = int(arg.split("=", 1)[1])
+            except ValueError:
+                port = 0
+
+    init_console()
+    try:
+        import cf_webui
+    except Exception as e:  # noqa: BLE001
+        print(f"[!] Не удалось запустить веб-панель ({e}). Открываю консольное меню.\n")
+        main_cli()
+        return
+    cf_webui.run_webui(port=port, open_browser=open_browser)
 
 
 if __name__ == "__main__":
