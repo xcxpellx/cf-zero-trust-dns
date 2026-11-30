@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.7.5"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -2126,59 +2126,88 @@ def main_cli():
             pause("\nНажмите Enter, чтобы вернуться в главное меню...")
 
 
-HELP_TEXT = """Cloudflare Zero Trust Gateway DNS Setup
+HELP_TEXT = """Cloudflare DNS Manager — Zero Trust DNS
 
 Использование:
-  setup_cf_dns.py                запустить локальную веб-панель (по умолчанию)
-  setup_cf_dns.py --cli          запустить старое консольное меню
-  setup_cf_dns.py --port 8080    веб-панель на заданном порту (0 = свободный)
-  setup_cf_dns.py --no-browser   не открывать браузер автоматически
+  setup_cf_dns.py                запустить приложение (окно, по умолчанию)
+  setup_cf_dns.py --cli          консольное меню (для серверов/без GUI)
+  setup_cf_dns.py --serve        локальная веб-панель в браузере (опционально)
+  setup_cf_dns.py --serve --port 8080   веб-панель на заданном порту
+  setup_cf_dns.py --no-browser   не открывать браузер (с --serve)
   setup_cf_dns.py --version      показать версию
   setup_cf_dns.py --help         эта справка
 """
 
 
+def _attach_parent_console():
+    """Для .exe, собранного без консоли: подключаемся к консоли родителя в CLI-режиме."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+        if ctypes.windll.kernel32.AttachConsole(-1):
+            sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+            sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+    except Exception:
+        pass
+
+
 def main():
-    init_console()
+    # В windowed-сборке stdout/stderr могут отсутствовать.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     args = sys.argv[1:]
+    if "--help" in args or "-h" in args or "--version" in args or "-V" in args \
+            or "--cli" in args or "-c" in args:
+        _attach_parent_console()
+    init_console()
 
     if "--help" in args or "-h" in args:
         print(HELP_TEXT)
         return
     if "--version" in args or "-V" in args:
-        print(f"CloudflareDNS Setup v{APP_VERSION}")
+        print(f"Cloudflare DNS Manager v{APP_VERSION}")
         return
 
-    # Консольный режим: --cli / -c
+    # Консольный режим
     if "--cli" in args or "-c" in args:
         main_cli()
         return
 
-    # Параметры веб-режима
-    port = 0
-    open_browser = True
-    for i, arg in enumerate(args):
-        if arg == "--no-browser":
-            open_browser = False
-        elif arg == "--port" and i + 1 < len(args):
-            try:
-                port = int(args[i + 1])
-            except ValueError:
-                port = 0
-        elif arg.startswith("--port="):
-            try:
-                port = int(arg.split("=", 1)[1])
-            except ValueError:
-                port = 0
-
-    init_console()
-    try:
-        import cf_webui
-    except Exception as e:  # noqa: BLE001
-        print(f"[!] Не удалось запустить веб-панель ({e}). Открываю консольное меню.\n")
-        main_cli()
+    # Опциональная веб-панель
+    if "--serve" in args or "--web" in args:
+        port = 0
+        open_browser = True
+        for i, arg in enumerate(args):
+            if arg == "--no-browser":
+                open_browser = False
+            elif arg == "--port" and i + 1 < len(args):
+                try:
+                    port = int(args[i + 1])
+                except ValueError:
+                    port = 0
+            elif arg.startswith("--port="):
+                try:
+                    port = int(arg.split("=", 1)[1])
+                except ValueError:
+                    port = 0
+        try:
+            import cf_webui
+            cf_webui.run_webui(port=port, open_browser=open_browser)
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] Не удалось запустить веб-панель: {e}")
         return
-    cf_webui.run_webui(port=port, open_browser=open_browser)
+
+    # По умолчанию — окно приложения
+    try:
+        import cf_desktop
+        cf_desktop.run_desktop()
+    except Exception as e:  # noqa: BLE001
+        print(f"[!] Не удалось открыть окно приложения: {e}\n    Запускаю консольное меню.")
+        main_cli()
 
 
 if __name__ == "__main__":
