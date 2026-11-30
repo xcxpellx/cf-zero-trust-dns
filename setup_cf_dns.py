@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.7.5"
+APP_VERSION = "1.8.0"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -2201,10 +2201,12 @@ def main():
             print(f"[!] Не удалось запустить веб-панель: {e}")
         return
 
-    # По умолчанию — окно приложения
+    # По умолчанию — окно приложения (PySide6)
     try:
-        import cf_desktop
-        cf_desktop.run_desktop()
+        import cf_qt
+        cf_qt.run_qt()
+    except SystemExit:
+        raise
     except Exception as e:  # noqa: BLE001
         import traceback as _tb
         detail = _tb.format_exc()
@@ -2217,20 +2219,9 @@ def main():
             log_path = str(p)
         except Exception:
             pass
-        # Пытаемся показать ошибку пользователю (в оконной сборке нет консоли)
-        try:
-            import tkinter as _tk
-            from tkinter import messagebox as _mb
-            _r = _tk.Tk()
-            _r.withdraw()
-            _mb.showerror(
-                "Cloudflare DNS Manager",
-                f"Не удалось открыть окно приложения.\n\n{e}\n\n"
-                + (f"Подробности: {log_path}" if log_path else "")
-                + "\n\nЗапускаю консольное меню.")
-            _r.destroy()
-        except Exception:
-            print(detail)
+        print(f"[!] Не удалось открыть окно приложения: {e}")
+        if log_path:
+            print(f"    Подробности: {log_path}")
         main_cli()
 
 

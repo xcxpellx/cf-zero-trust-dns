@@ -21,25 +21,37 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller PySide6
 
       - name: Smoke test modules
-        run: python -c "import setup_cf_dns, cf_desktop, cf_webui, cf_webui_assets; print('modules ok:', setup_cf_dns.APP_VERSION)"
+        run: python -c "import setup_cf_dns, cf_qt, cf_webui; print('modules ok:', setup_cf_dns.APP_VERSION)"
 
       - name: Build CloudflareDNS_Setup.exe
         run: |
           pyinstaller --onefile --clean --noconfirm --noupx `
             --name CloudflareDNS_Setup `
             --windowed `
-            --hidden-import cf_desktop `
+            --hidden-import cf_qt `
+            --hidden-import cf_qt_pages `
+            --hidden-import cf_qt_widgets `
+            --hidden-import cf_qt_style `
             --hidden-import cf_webui `
             --hidden-import cf_webui_assets `
+            --exclude-module tkinter `
             --exclude-module unittest `
             --exclude-module pydoc `
             --exclude-module doctest `
             --exclude-module sqlite3 `
             --exclude-module xmlrpc `
+            --exclude-module PySide6.QtQml `
+            --exclude-module PySide6.QtQuick `
+            --exclude-module PySide6.QtWebEngineCore `
+            --exclude-module PySide6.QtWebEngineWidgets `
+            --exclude-module PySide6.QtMultimedia `
+            --exclude-module PySide6.Qt3DCore `
             setup_cf_dns.py
 
       - name: Upload EXE to Release
