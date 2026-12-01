@@ -53,10 +53,13 @@ def hline() -> QFrame:
 
 
 def scroll_wrap(inner: QWidget) -> QScrollArea:
+    inner.setStyleSheet("background: #0a0f18;")
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    area.setStyleSheet("QScrollArea { background: #0a0f18; border: none; }")
+    area.viewport().setStyleSheet("background: #0a0f18;")
     area.setWidget(inner)
     return area
 
@@ -70,7 +73,13 @@ def table_base(cols) -> QTableWidget:
     t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setSelectionMode(QAbstractItemView.SingleSelection)
     t.setFocusPolicy(Qt.NoFocus)
-    t.verticalHeader().setDefaultSectionSize(44)
+    t.setAlternatingRowColors(True)
+    t.setWordWrap(False)
+    t.setTextElideMode(Qt.ElideRight)
+    t.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+    t.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+    t.setMouseTracking(True)
+    t.verticalHeader().setDefaultSectionSize(46)
     hh = t.horizontalHeader()
     hh.setHighlightSections(False)
     hh.setSectionResizeMode(QHeaderView.Stretch)
@@ -115,6 +124,8 @@ class Page(QWidget):
         super().__init__()
         self.app = app
         self.cfg = app.cfg
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet("background: #0a0f18;")
         self.build()
 
     def build(self):
@@ -162,7 +173,7 @@ class OverviewPage(Page):
         self.act_box = QVBoxLayout()
         self.act_box.setSpacing(10)
         self.act_card.body().addLayout(self.act_box)
-        row1.addWidget(self.act_card, 3)
+        row1.addWidget(self.act_card, 3, Qt.AlignTop)
 
         quick = Card("Быстрые действия", "bolt")
         qb = QVBoxLayout()
@@ -171,7 +182,8 @@ class OverviewPage(Page):
         qb.addWidget(btn("Проверить Relay IP", "secondary", self.app.do_diagnose, "activity"))
         qb.addWidget(btn("Открыть журнал", "secondary", self.app.show_logs, "list"))
         quick.body().addLayout(qb)
-        row1.addWidget(quick, 2)
+        row1.addWidget(quick, 2, Qt.AlignTop)
+        row1.setAlignment(Qt.AlignTop)
         lay.addLayout(row1)
 
         # группы + подключение
@@ -180,11 +192,11 @@ class OverviewPage(Page):
         self.gcard = Card("Доменные группы", "layers", "—")
         self.ov_table = table_base(["Группа", "Домены", "Relay IP", "Статус"])
         set_cols(self.ov_table, [None, 86, 118, 76])
-        self.ov_table.setFixedHeight(8 * 44 + 36)
+        self.ov_table.setFixedHeight(8 * 46 + 36)
         self.ov_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.ov_table.cellDoubleClicked.connect(lambda r, c: self.app.go("groups"))
         self.gcard.body().addWidget(self.ov_table)
-        row2.addWidget(self.gcard, 3)
+        row2.addWidget(self.gcard, 3, Qt.AlignTop)
 
         conn = Card("", "")
         trow = QHBoxLayout()
@@ -200,7 +212,8 @@ class OverviewPage(Page):
         self.conn_body.setSpacing(10)
         conn.body().addLayout(self.conn_body)
         conn.body().addStretch(1)
-        row2.addWidget(conn, 2)
+        row2.addWidget(conn, 2, Qt.AlignTop)
+        row2.setAlignment(Qt.AlignTop)
         lay.addLayout(row2)
 
         # последняя диагностика
@@ -289,6 +302,7 @@ class OverviewPage(Page):
             ip_txt = g["override_ips"][0] if g["override_ips"] else "—"
             self.ov_table.setItem(r, 2, cell(ip_txt, "muted"))
             holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
             hl = QHBoxLayout(holder)
             hl.setContentsMargins(0, 0, 8, 0)
             hl.addStretch(1)
@@ -414,19 +428,24 @@ class GroupsPage(Page):
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 6, 16)
         info = Card("Информация о группе", "list")
+        info.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.info_body = QVBoxLayout()
-        self.info_body.setSpacing(10)
+        self.info_body.setSpacing(12)
         info.body().addLayout(self.info_body)
-        self.i_name = self._info_row("Название группы", "—", bold=True)
+
+        self.i_name = self._info_row("Название группы", "—", bold=True, multiline=True)
         self.i_domains = self._info_row("Доменов в группе", "—")
         self.i_relay = self._info_row("Relay IP", "—")
-        self.i_desc = L("", "muted", wrap=300)
+        self.i_desc = L("", "muted")
+        self.i_desc.setWordWrap(True)
+        self.i_desc.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+
         for w in (self.i_name, self.i_domains, self.i_relay):
             self.info_body.addWidget(w)
         self.info_body.addWidget(hline())
         self.info_body.addWidget(L("Описание", "muted"))
         self.info_body.addWidget(self.i_desc)
-        self.info_body.addStretch(1)
+        self.info_body.addSpacing(4)
         self.info_edit = btn("Редактировать состав", "secondary", self._edit_selected, "settings_slider")
         info.body().addWidget(self.info_edit)
         rl.addWidget(info)
@@ -444,11 +463,13 @@ class GroupsPage(Page):
             f.setBold(True)
             item.setFont(f)
             item.setData(Qt.UserRole, g["list_name"])
+            item.setToolTip(g["label"])
             item.setIcon(self._badge(idx))
             self.table.setItem(r, 0, item)
             self.table.setItem(r, 1, cell(f"{len(g['domains'])} дом.", "muted"))
             self.table.setItem(r, 2, cell(", ".join(g["override_ips"]) or "—", "muted"))
             holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
             hl = QHBoxLayout(holder)
             hl.setContentsMargins(0, 0, 8, 0)
             hl.addStretch(1)
@@ -461,7 +482,7 @@ class GroupsPage(Page):
             dots.setCursor(Qt.PointingHandCursor)
             dots.clicked.connect(lambda _=False, ln=g["list_name"]: self.app.group_menu(ln))
             self.table.setCellWidget(r, 4, dots)
-        self.table.setFixedHeight(max(1, self.table.rowCount()) * 44 + 36)
+        self.table.setFixedHeight(max(1, self.table.rowCount()) * 46 + 36)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         if self.table.rowCount() and not self.table.selectedItems():
             self.table.selectRow(0)
@@ -505,13 +526,16 @@ class GroupsPage(Page):
             + (" Пользовательская группа." if g.get("custom") else "")
         )
 
-    def _info_row(self, key, value, bold=False):
+    def _info_row(self, key, value, bold=False, multiline=False):
         w = QWidget()
+        w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(3)
+        lay.setSpacing(4)
         lay.addWidget(L(key, "muted"))
         lbl = L(value)
+        if multiline:
+            lbl.setWordWrap(True)
         if bold:
             lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #ffffff;")
         lay.addWidget(lbl)
@@ -530,8 +554,11 @@ class GroupsPage(Page):
 class RelaysPage(Page):
     def build(self):
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 6, 16)
-        outer.setSpacing(12)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, 0, 6, 16)
+        lay.setSpacing(14)
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
@@ -539,14 +566,18 @@ class RelaysPage(Page):
         bar.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
         bar.addStretch(1)
         bar.addWidget(L("Параллельная проверка TCP + TLS", "muted"))
-        outer.addLayout(bar)
+        lay.addLayout(bar)
 
         card = Card("", "", "")
         card.root.setContentsMargins(4, 4, 4, 4)
         self.table = table_base(["Группа", "Текущий IP", "Выбор пресета", "Статус"])
-        set_cols(self.table, [None, 150, 220, 90])
+        set_cols(self.table, [None, 150, 230, 110])
+        self.table.verticalHeader().setDefaultSectionSize(50)
         card.body().addWidget(self.table)
-        outer.addWidget(card, 1)
+        lay.addWidget(card)
+        lay.addStretch(1)
+
+        outer.addWidget(scroll_wrap(inner))
 
     def refresh(self):
         presets = [p["ip"] for p in self.app.core.RELAY_PRESETS]
@@ -563,7 +594,13 @@ class RelaysPage(Page):
             self.table.setItem(r, 0, item)
             cur = g["override_ips"][0] if g["override_ips"] else ""
             self.table.setItem(r, 1, cell(", ".join(g["override_ips"]) or "—", "muted"))
+
+            holder = QWidget()
+            holder.setStyleSheet("background: transparent;")
+            hl = QHBoxLayout(holder)
+            hl.setContentsMargins(4, 5, 8, 5)
             combo = QComboBox()
+            combo.setMinimumHeight(34)
             combo.addItems(presets)
             if cur in presets:
                 combo.setCurrentIndex(presets.index(cur))
@@ -572,12 +609,17 @@ class RelaysPage(Page):
                 combo.setCurrentIndex(0)
             combo.currentTextChanged.connect(
                 lambda text, ln=g["list_name"]: self._on_combo(ln, text))
-            self.table.setCellWidget(r, 2, combo)
+            hl.addWidget(combo)
+            self.table.setCellWidget(r, 2, holder)
+
             if cur in diag_map:
                 ok_st = diag_map[cur]
                 self.table.setItem(r, 3, cell("OK" if ok_st else "Недоступен", "ok" if ok_st else "bad"))
             else:
-                self.table.setItem(r, 3, cell("Готов", "muted"))
+                self.table.setItem(r, 3, cell("Не проверялся", "muted"))
+
+        self.table.setFixedHeight(max(1, self.table.rowCount()) * 50 + 38)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
     def _on_combo(self, list_name, text):
         if not text or text == "—":
@@ -607,6 +649,7 @@ class DiagPage(Page):
 
         # вкладка Проверка
         check = QWidget()
+        check.setStyleSheet("background: #0a0f18;")
         cl = QHBoxLayout(check)
         cl.setContentsMargins(0, 12, 0, 0)
         cl.setSpacing(14)
@@ -662,6 +705,7 @@ class DiagPage(Page):
 
         # вкладка Логи
         logs = QWidget()
+        logs.setStyleSheet("background: #0a0f18;")
         ll = QVBoxLayout(logs)
         ll.setContentsMargins(0, 12, 0, 0)
         self.log_view = QPlainTextEdit()
@@ -671,6 +715,7 @@ class DiagPage(Page):
 
         # вкладка Графики
         graphs = QWidget()
+        graphs.setStyleSheet("background: #0a0f18;")
         gl = QVBoxLayout(graphs)
         gl.setContentsMargins(0, 12, 0, 0)
         gcard = Card("Динамика задержки по узлам (мс)", "activity")
@@ -957,6 +1002,7 @@ class SettingsPage(Page):
 
     def _general_tab(self):
         w = QWidget()
+        w.setStyleSheet("background: #0a0f18;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(4)
@@ -983,6 +1029,7 @@ class SettingsPage(Page):
 
     def _updates_tab(self):
         w = QWidget()
+        w.setStyleSheet("background: #0a0f18;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)
@@ -997,6 +1044,7 @@ class SettingsPage(Page):
 
     def _data_tab(self):
         w = QWidget()
+        w.setStyleSheet("background: #0a0f18;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)
@@ -1017,6 +1065,7 @@ class SettingsPage(Page):
 
     def _extra_tab(self):
         w = QWidget()
+        w.setStyleSheet("background: #0a0f18;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)

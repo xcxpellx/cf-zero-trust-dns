@@ -148,8 +148,10 @@ class MainWindow(QMainWindow):
         self._ui = self._load_ui_settings()
 
         self.setWindowTitle("Cloudflare DNS Manager — Zero Trust DNS")
-        self.resize(1300, 880)
+        self.resize(1380, 900)
+        self.setMinimumSize(1080, 700)
         self._build()
+        self.go(self.page)
         self.refresh_all()
         self.verify_connection()
         self._tick_header()
@@ -688,6 +690,7 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 def run_qt() -> None:
     QApplication.setApplicationName("Cloudflare DNS Manager")
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setStyleSheet(QSS)
     win = MainWindow()
     win.show()

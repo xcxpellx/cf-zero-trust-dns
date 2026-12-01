@@ -96,15 +96,23 @@ class Sparkline(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = float(self.width()), float(self.height())
+        # Лёгкая сетка помогает считывать динамику, не перегружая график.
+        grid_pen = QPen(QColor("#263747"))
+        grid_pen.setWidthF(1.0)
+        p.setPen(grid_pen)
+        for frac in (0.25, 0.5, 0.75):
+            yy = h * frac
+            p.drawLine(QPointF(4.0, yy), QPointF(w - 4.0, yy))
+
         if len(self.data) < 2:
-            pen = QPen(QColor("#223047"))
-            pen.setWidthF(1.5)
+            pen = QPen(QColor("#526274"))
+            pen.setWidthF(1.4)
             pen.setStyle(Qt.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(6.0, h / 2.0), QPointF(w - 6.0, h / 2.0))
             return
 
-        pad = 4.0
+        pad = 7.0
         lo, hi = min(self.data), max(self.data)
         span = (hi - lo) or 1.0
         pts = []
@@ -198,7 +206,7 @@ class StatCard(QFrame):
         self._tint = tint
         self._art = art
         self._art_value = 0.0
-        self.setMinimumHeight(96)
+        self.setMinimumHeight(104)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         lay = QHBoxLayout(self)
