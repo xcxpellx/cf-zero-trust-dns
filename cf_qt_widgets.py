@@ -293,7 +293,7 @@ class Card(QFrame):
     def __init__(self, title: str = "", icon: str = "", meta: str = "", parent=None):
         super().__init__(parent)
         self.setObjectName("card")
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.root = QVBoxLayout(self)
         self.root.setContentsMargins(18, 16, 18, 16)
         self.root.setSpacing(12)

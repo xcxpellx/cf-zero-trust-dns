@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QF
                                QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout,
                                QWidget)
 
-from cf_qt_style import C, QSS, Icon
+from cf_qt_style import C, QSS, Icon, build_qss
 from cf_qt_widgets import Task, Toggle, copy_text
 import cf_qt_pages as pages
 
@@ -292,7 +292,7 @@ class MainWindow(QMainWindow):
         self.pill.setVisible(key == "overview")
 
         def mk(text, kind, slot, icon=""):
-            b = QPushButton(text)
+            b = QPushButton(("  " + text) if icon else text)
             b.setObjectName(kind)
             b.setCursor(Qt.PointingHandCursor)
             if icon:
@@ -699,7 +699,7 @@ def run_qt() -> None:
     QApplication.setApplicationName("Cloudflare DNS Manager")
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(QSS)
+    app.setStyleSheet(build_qss())
     win = MainWindow()
     win.show()
     sys.exit(app.exec())

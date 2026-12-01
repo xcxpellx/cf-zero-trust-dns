@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                                QWidget)
 
+from PySide6.QtWidgets import QListView
 from cf_qt_style import C, GROUP_COLORS, Icon
 from cf_qt_widgets import Card, Equalizer, Sparkline, StatCard, Toggle, copy_text
 
@@ -18,6 +19,29 @@ from cf_qt_widgets import Card, Equalizer, Sparkline, StatCard, Toggle, copy_tex
 # ----------------------------------------------------------------------------
 # helpers
 # ----------------------------------------------------------------------------
+def page_bg(w: QWidget) -> QWidget:
+    """Фон страницы без каскада на дочерние виджеты."""
+    w.setAttribute(Qt.WA_StyledBackground, True)
+    w.setProperty("pageBg", True)
+    return w
+
+
+def clear_bg(w: QWidget) -> QWidget:
+    w.setAttribute(Qt.WA_StyledBackground, True)
+    w.setProperty("clear", True)
+    return w
+
+
+def make_combo(items=(), compact=False) -> QComboBox:
+    c = QComboBox()
+    c.setView(QListView())  # QSS для popup применяется надёжно
+    c.setMaxVisibleItems(10)
+    if compact:
+        c.setProperty("compact", True)
+    c.addItems(list(items))
+    return c
+
+
 def L(text: str, obj: str = "", wrap: int = 0, bold_size: int = 0) -> QLabel:
     lbl = QLabel(text)
     if obj:
@@ -25,6 +49,7 @@ def L(text: str, obj: str = "", wrap: int = 0, bold_size: int = 0) -> QLabel:
     if wrap:
         lbl.setWordWrap(True)
         lbl.setMaximumWidth(wrap)
+        lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
     if bold_size:
         f = lbl.font()
         f.setPointSize(bold_size)
@@ -34,7 +59,7 @@ def L(text: str, obj: str = "", wrap: int = 0, bold_size: int = 0) -> QLabel:
 
 
 def btn(text: str, kind: str = "secondary", slot=None, icon: str = "") -> QPushButton:
-    b = QPushButton(text)
+    b = QPushButton(("  " + text) if icon else text)
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     if icon:
@@ -53,13 +78,13 @@ def hline() -> QFrame:
 
 
 def scroll_wrap(inner: QWidget) -> QScrollArea:
-    inner.setStyleSheet("background: #0a0f18;")
+    page_bg(inner)
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    area.setStyleSheet("QScrollArea { background: #0a0f18; border: none; }")
-    area.viewport().setStyleSheet("background: #0a0f18;")
+    area.setStyleSheet("QScrollArea { background: #0b1118; border: none; }")
+    page_bg(area.viewport())
     area.setWidget(inner)
     return area
 
@@ -82,6 +107,7 @@ def table_base(cols) -> QTableWidget:
     t.verticalHeader().setDefaultSectionSize(46)
     hh = t.horizontalHeader()
     hh.setHighlightSections(False)
+    hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     hh.setSectionResizeMode(QHeaderView.Stretch)
     return t
 
@@ -125,7 +151,7 @@ class Page(QWidget):
         self.app = app
         self.cfg = app.cfg
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet("background: #0a0f18;")
+        page_bg(self)
         self.build()
 
     def build(self):
@@ -173,7 +199,7 @@ class OverviewPage(Page):
         self.act_box = QVBoxLayout()
         self.act_box.setSpacing(10)
         self.act_card.body().addLayout(self.act_box)
-        row1.addWidget(self.act_card, 3, Qt.AlignTop)
+        row1.addWidget(self.act_card, 3)
 
         quick = Card("Быстрые действия", "bolt")
         qb = QVBoxLayout()
@@ -182,8 +208,7 @@ class OverviewPage(Page):
         qb.addWidget(btn("Проверить Relay IP", "secondary", self.app.do_diagnose, "activity"))
         qb.addWidget(btn("Открыть журнал", "secondary", self.app.show_logs, "list"))
         quick.body().addLayout(qb)
-        row1.addWidget(quick, 2, Qt.AlignTop)
-        row1.setAlignment(Qt.AlignTop)
+        row1.addWidget(quick, 2)
         lay.addLayout(row1)
 
         # группы + подключение
@@ -196,7 +221,7 @@ class OverviewPage(Page):
         self.ov_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.ov_table.cellDoubleClicked.connect(lambda r, c: self.app.go("groups"))
         self.gcard.body().addWidget(self.ov_table)
-        row2.addWidget(self.gcard, 3, Qt.AlignTop)
+        row2.addWidget(self.gcard, 3)
 
         conn = Card("", "")
         trow = QHBoxLayout()
@@ -212,8 +237,7 @@ class OverviewPage(Page):
         self.conn_body.setSpacing(10)
         conn.body().addLayout(self.conn_body)
         conn.body().addStretch(1)
-        row2.addWidget(conn, 2, Qt.AlignTop)
-        row2.setAlignment(Qt.AlignTop)
+        row2.addWidget(conn, 2)
         lay.addLayout(row2)
 
         # последняя диагностика
@@ -302,7 +326,7 @@ class OverviewPage(Page):
             ip_txt = g["override_ips"][0] if g["override_ips"] else "—"
             self.ov_table.setItem(r, 2, cell(ip_txt, "muted"))
             holder = QWidget()
-            holder.setStyleSheet("background: transparent;")
+            clear_bg(holder)
             hl = QHBoxLayout(holder)
             hl.setContentsMargins(0, 0, 8, 0)
             hl.addStretch(1)
@@ -512,7 +536,7 @@ class GroupsPage(Page):
 
             holder = QWidget()
             holder.setAttribute(Qt.WA_StyledBackground, True)
-            holder.setStyleSheet("background: transparent;")
+            clear_bg(holder)
             hl = QHBoxLayout(holder)
             hl.setContentsMargins(0, 0, 6, 0)
             hl.addStretch(1)
@@ -695,11 +719,10 @@ class RelaysPage(Page):
             self.table.setItem(r, 1, cell(", ".join(g["override_ips"]) or "—", "muted"))
 
             holder = QWidget()
-            holder.setStyleSheet("background: transparent;")
+            clear_bg(holder)
             hl = QHBoxLayout(holder)
-            hl.setContentsMargins(4, 5, 8, 5)
-            combo = QComboBox()
-            combo.setMinimumHeight(34)
+            hl.setContentsMargins(0, 0, 10, 0)
+            combo = make_combo(compact=True)
             combo.addItems(presets)
             if cur in presets:
                 combo.setCurrentIndex(presets.index(cur))
@@ -708,7 +731,7 @@ class RelaysPage(Page):
                 combo.setCurrentIndex(0)
             combo.currentTextChanged.connect(
                 lambda text, ln=g["list_name"]: self._on_combo(ln, text))
-            hl.addWidget(combo)
+            hl.addWidget(combo, 1, Qt.AlignVCenter)
             self.table.setCellWidget(r, 2, holder)
 
             if cur in diag_map:
@@ -745,10 +768,11 @@ class DiagPage(Page):
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
 
         # вкладка Проверка
         check = QWidget()
-        check.setStyleSheet("background: #0a0f18;")
+        page_bg(check)
         cl = QHBoxLayout(check)
         cl.setContentsMargins(0, 12, 0, 0)
         cl.setSpacing(14)
@@ -804,7 +828,7 @@ class DiagPage(Page):
 
         # вкладка Логи
         logs = QWidget()
-        logs.setStyleSheet("background: #0a0f18;")
+        page_bg(logs)
         ll = QVBoxLayout(logs)
         ll.setContentsMargins(0, 12, 0, 0)
         self.log_view = QPlainTextEdit()
@@ -814,7 +838,7 @@ class DiagPage(Page):
 
         # вкладка Графики
         graphs = QWidget()
-        graphs.setStyleSheet("background: #0a0f18;")
+        page_bg(graphs)
         gl = QVBoxLayout(graphs)
         gl.setContentsMargins(0, 12, 0, 0)
         gcard = Card("Динамика задержки по узлам (мс)", "activity")
@@ -1057,6 +1081,7 @@ class SettingsPage(Page):
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.addTab(self._general_tab(), "Общие")
         self.tabs.addTab(self._updates_tab(), "Обновления")
         self.tabs.addTab(self._data_tab(), "Данные")
@@ -1101,7 +1126,7 @@ class SettingsPage(Page):
 
     def _general_tab(self):
         w = QWidget()
-        w.setStyleSheet("background: #0a0f18;")
+        page_bg(w)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(4)
@@ -1111,8 +1136,7 @@ class SettingsPage(Page):
         rl.setContentsMargins(0, 6, 0, 6)
         rl.addWidget(L("Язык интерфейса"))
         rl.addStretch(1)
-        combo = QComboBox()
-        combo.addItems(["Русский", "English"])
+        combo = make_combo(["Русский", "English"])
         combo.setFixedWidth(160)
         rl.addWidget(combo)
         card.body().addWidget(row)
@@ -1128,7 +1152,7 @@ class SettingsPage(Page):
 
     def _updates_tab(self):
         w = QWidget()
-        w.setStyleSheet("background: #0a0f18;")
+        page_bg(w)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)
@@ -1143,7 +1167,7 @@ class SettingsPage(Page):
 
     def _data_tab(self):
         w = QWidget()
-        w.setStyleSheet("background: #0a0f18;")
+        page_bg(w)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)
@@ -1164,7 +1188,7 @@ class SettingsPage(Page):
 
     def _extra_tab(self):
         w = QWidget()
-        w.setStyleSheet("background: #0a0f18;")
+        page_bg(w)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(10)

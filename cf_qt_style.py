@@ -48,6 +48,9 @@ QWidget {
   selection-color: #ffffff;
 }
 QMainWindow, #root, QStackedWidget, QStackedWidget > QWidget { background: #0b1118; }
+/* Фон страниц: через свойство, а не через голый setStyleSheet (он каскадом портил кнопки и комбобоксы) */
+*[pageBg="true"] { background: #0b1118; }
+*[clear="true"] { background: transparent; }
 
 /* Sidebar and navigation */
 #sidebar { background: #090f16; border-right: 1px solid #263442; }
@@ -159,11 +162,19 @@ QLineEdit:hover, QComboBox:hover { border-color: #50677d; background: #111d29; }
 QLineEdit:focus, QComboBox:focus { border-color: #f48120; }
 QLineEdit[readOnly="true"] { color: #c5d2df; background: #101a25; }
 QLineEdit:disabled, QComboBox:disabled { color: #8291a2; background: #111923; border-color: #263442; }
+QComboBox { min-height: 20px; }
+QComboBox[compact="true"] { padding: 5px 10px; min-height: 20px; }
 QComboBox::drop-down { border: none; width: 28px; }
 QComboBox QAbstractItemView {
-  background: #14202c; border: 1px solid #344657; color: #e7eef5;
+  background: #14202c; border: 1px solid #344657; color: #e7eef5; outline: 0;
   selection-background-color: #2b435a; selection-color: #ffffff; padding: 4px;
 }
+QComboBox QAbstractItemView::item {
+  min-height: 26px; padding: 2px 8px; border-radius: 5px;
+  background: transparent; color: #e7eef5;
+}
+QComboBox QAbstractItemView::item:hover,
+QComboBox QAbstractItemView::item:selected { background: #2b435a; color: #ffffff; }
 
 /* Tables — including explicit selected text color to avoid black-on-blue rows */
 QTableWidget {
@@ -171,7 +182,7 @@ QTableWidget {
   border: none; gridline-color: transparent; color: #edf2f7;
   selection-background-color: #28435b; selection-color: #ffffff;
 }
-QTableWidget::item { padding: 7px 6px; border-bottom: 1px solid #202e3c; color: #e7eef5; }
+QTableWidget::item { padding: 7px 6px 7px 12px; border-bottom: 1px solid #202e3c; color: #e7eef5; }
 QTableWidget::item:hover { background: #1b2b39; color: #ffffff; }
 QTableWidget::item:selected { background: #28435b; color: #ffffff; }
 QTableWidget::item:selected:active { background: #28435b; color: #ffffff; }
@@ -179,7 +190,7 @@ QTableWidget::item:selected:!active { background: #22394e; color: #ffffff; }
 QHeaderView { background: #121c27; }
 QHeaderView::section {
   background: #172330; color: #a5b2c0; border: none;
-  border-bottom: 1px solid #344657; padding: 10px 7px;
+  border-bottom: 1px solid #344657; padding: 10px 6px 10px 12px;
   font-size: 11px; font-weight: 700;
 }
 QTableCornerButton::section { background: #172330; border: none; }
@@ -201,7 +212,8 @@ QTabBar::tab {
 }
 QTabBar::tab:hover { color: #f1f5f9; }
 QTabBar::tab:selected { color: #ff9638; border-bottom: 2px solid #f48120; }
-QTabWidget::pane { border: none; background: #0b1118; }
+QTabWidget::pane { border: none; background: #0b1118; top: -1px; }
+QTabWidget::tab-bar { left: 0px; }
 QTextEdit, QPlainTextEdit {
   background: #0c141d; border: 1px solid #263543; border-radius: 9px;
   color: #cbd7e3; font-family: "Cascadia Mono", "Consolas", monospace;
@@ -391,3 +403,23 @@ class Icon(QWidget):
 
     def as_icon(self) -> QIcon:
         return QIcon(self.pixmap())
+
+
+def build_qss() -> str:
+    """QSS + стрелка комбобокса (рисуется кодом, файл кладётся во временную папку)."""
+    import tempfile
+    from pathlib import Path
+    try:
+        pm = QPixmap(24, 24)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        paint_icon(p, "chevron_down", QRectF(0, 0, 24, 24), "#a7b4c3", 2.2)
+        p.end()
+        path = Path(tempfile.gettempdir()) / "cf_dns_arrow_down.png"
+        pm.save(str(path), "PNG")
+        arrow = ("QComboBox::down-arrow { image: url(%s); width: 12px; height: 12px; }\n"
+                 % path.as_posix())
+    except Exception:
+        arrow = ""
+    return QSS + arrow
