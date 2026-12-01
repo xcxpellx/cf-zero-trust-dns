@@ -330,6 +330,11 @@ class TaskSignals(QObject):
     log = Signal(str)
 
 
+# Держим ссылки на запущенные задачи: иначе Python соберёт Task сборщиком мусора
+# сразу после start(), и сигнал результата уйдёт «в никуда» (кнопка «не работает»).
+_ALIVE = set()
+
+
 class Task(QObject):
     """Запускает функцию в отдельном потоке и отдаёт результат в GUI-поток."""
 
@@ -346,7 +351,9 @@ class Task(QObject):
             self.signals.log.connect(log_sink)
 
     def start(self):
+        _ALIVE.add(self)
         threading.Thread(target=self._run, daemon=True).start()
+        return self
 
     def _run(self):
         buf = io.StringIO()
@@ -357,7 +364,8 @@ class Task(QObject):
             text = buf.getvalue().strip()
             if text and self.log:
                 self.signals.log.emit(text)
-            self.signals.failed.emit(str(exc) or traceback.format_exc().splitlines()[-1])
+            detail = str(exc) or traceback.format_exc().splitlines()[-1]
+            self.signals.failed.emit(detail)
             return
         text = buf.getvalue().strip()
         if text and self.log:
@@ -365,12 +373,18 @@ class Task(QObject):
         self.signals.done.emit(result)
 
     def _done(self, result):
-        if self.on_done:
-            self.on_done(result)
+        try:
+            if self.on_done:
+                self.on_done(result)
+        finally:
+            _ALIVE.discard(self)
 
     def _failed(self, message):
-        if self.on_error:
-            self.on_error(message)
+        try:
+            if self.on_error:
+                self.on_error(message)
+        finally:
+            _ALIVE.discard(self)
 
 
 def copy_text(widget: QWidget, text: str):

@@ -145,6 +145,11 @@ class MainWindow(QMainWindow):
         self.log_lines = []
         self.logs_dialog = None
         self.page = "overview"
+        self._busy = {}
+        self.cf_rules = []
+        self.cf_lists = []
+        self.cf_total_items = 0
+        self.cf_rules_total = 0
         self._ui = self._load_ui_settings()
 
         self.setWindowTitle("Cloudflare DNS Manager — Zero Trust DNS")
@@ -302,14 +307,18 @@ class MainWindow(QMainWindow):
             return b
 
         if key == "overview":
-            self.actions.addWidget(mk("Обновить", "secondary", self.refresh_connection_and_data, "refresh"))
-            self.actions.addWidget(mk("Быстрая настройка", "primary", self.do_apply, "bolt"))
+            self.actions.addWidget(self.track(
+                "refresh", mk("Обновить", "secondary", self.refresh_connection_and_data, "refresh")))
+            self.actions.addWidget(self.track(
+                "apply", mk("Быстрая настройка", "primary", self.do_apply, "bolt")))
         elif key == "groups":
             self.actions.addWidget(mk("Добавить группу", "primary", self.add_group, "plus"))
         elif key == "relays":
-            self.actions.addWidget(mk("Проверить все IP", "secondary", self.do_diagnose, "activity"))
+            self.actions.addWidget(self.track(
+                "diag", mk("Проверить все IP", "secondary", self.do_diagnose, "activity")))
         elif key == "profile":
-            self.actions.addWidget(mk("Проверить подключение", "secondary", self.verify_connection, "refresh"))
+            self.actions.addWidget(self.track(
+                "verify", mk("Проверить подключение", "secondary", self.verify_connection, "refresh")))
 
     def _tick_header(self):
         ok = bool(self.conn.get("api_ok"))
@@ -335,6 +344,121 @@ class MainWindow(QMainWindow):
             except Exception as exc:  # noqa: BLE001
                 self.log(f"Ошибка обновления страницы: {exc}", "bad")
         self._tick_header()
+
+    # ---------------------------------------------------------------- busy UI
+    def _busy_set(self, key, on, text=""):
+        """Помечает кнопку занятой: блокирует и показывает подпись."""
+        entry = self._busy.get(key)
+        if not entry:
+            return
+        widget, original = entry
+        try:
+            widget.setEnabled(not on)
+            if on and text:
+                widget.setText("  " + text)
+            elif not on:
+                widget.setText(original)
+        except RuntimeError:
+            self._busy.pop(key, None)
+
+    def track(self, key, widget):
+        """Регистрирует кнопку для индикации занятости."""
+        self._busy[key] = (widget, widget.text())
+        return widget
+
+    def run_async(self, key, work, on_done=None, on_error=None, busy_text="Выполняется…",
+                  dialog_errors=True):
+        """Единая обёртка: занятость кнопки, журнал, диалог ошибки."""
+        self._busy_set(key, True, busy_text)
+
+        def finish():
+            self._busy_set(key, False)
+
+        def ok(result):
+            finish()
+            if on_done:
+                on_done(result)
+
+        def bad(message):
+            finish()
+            self.log("Ошибка: " + message, "bad")
+            if on_error:
+                on_error(message)
+            if dialog_errors:
+                QMessageBox.critical(self, "Ошибка", message)
+
+        Task(work, ok, bad, log_sink=self.log).start()
+
+    # ---------------------------------------------------------------- cloudflare data
+    def load_cloudflare_state(self, on_done=None):
+        """Читает с Cloudflare: точку DNS (DoH/DoT), правила и списки доменов."""
+
+        def work():
+            if not self.cfg.account_id or not self.cfg.api_token:
+                return None
+            client = self.core.CloudflareGatewaySetup(
+                self.cfg.account_id, self.cfg.api_token, timeout=10.0)
+            t0 = time.time()
+            client.verify_token()
+            latency = int((time.time() - t0) * 1000)
+
+            locations = client._api_call("locations").get("result") or []
+            rules = client._api_call("rules").get("result") or []
+            lists = client._api_call("lists").get("result") or []
+
+            doh = ""
+            if locations and locations[0].get("doh_subdomain"):
+                doh = f"https://{locations[0]['doh_subdomain']}.cloudflare-gateway.com/dns-query"
+            dot = doh.split("//", 1)[1].split("/")[0] if doh else ""
+
+            override_rules = []
+            for r in rules:
+                if r.get("action") != "override":
+                    continue
+                override_rules.append({
+                    "name": r.get("name"),
+                    "enabled": bool(r.get("enabled")),
+                    "ips": (r.get("rule_settings") or {}).get("override_ips") or [],
+                })
+            domain_lists = [
+                {"name": lst.get("name"), "count": int(lst.get("count") or 0)}
+                for lst in lists if lst.get("type") == "DOMAIN"
+            ]
+            return {
+                "conn": {"doh_url": doh, "dot_host": dot,
+                         "api_latency_ms": latency, "api_ok": True},
+                "rules": override_rules,
+                "lists": domain_lists,
+                "total_items": sum(x["count"] for x in domain_lists),
+                "rules_total": len(rules),
+                "doh_ok": None,
+            }
+
+        def done(info):
+            if info:
+                self.conn = info["conn"]
+                self.cf_rules = info["rules"]
+                self.cf_lists = info["lists"]
+                self.cf_total_items = info["total_items"]
+                self.cf_rules_total = info["rules_total"]
+                self.log(f"Cloudflare: правил {len(self.cf_rules)}, "
+                         f"доменов {self.cf_total_items}, DoH получен", "ok")
+            else:
+                self.log("Cloudflare: ключи не заданы", "bad")
+            self._tick_header()
+            self.refresh_all()
+            if on_done:
+                on_done(info)
+
+        def bad(message):
+            self.conn = {"doh_url": "", "dot_host": "", "api_latency_ms": None, "api_ok": False}
+            self.log("Cloudflare недоступен: " + message, "bad")
+            self._tick_header()
+            self.refresh_all()
+            if on_done:
+                on_done(None)
+
+        Task(work, done, bad, log_sink=self.log).start()
 
     def _load_ui_settings(self):
         try:
@@ -497,40 +621,10 @@ class MainWindow(QMainWindow):
 
     # --- сеть
     def verify_connection(self):
-        def work():
-            if not self.cfg.account_id or not self.cfg.api_token:
-                return {"doh_url": "", "dot_host": "", "api_latency_ms": None, "api_ok": False}
-            last = None
-            for attempt in range(3):
-                try:
-                    t0 = time.time()
-                    client = self.core.CloudflareGatewaySetup(self.cfg.account_id, self.cfg.api_token, timeout=8.0)
-                    client.verify_token()
-                    latency = int((time.time() - t0) * 1000)
-                    doh = ""
-                    try:
-                        doh = client.get_existing_doh_url()
-                    except Exception:
-                        pass
-                    dot = doh.split("//", 1)[1].split("/")[0] if doh else ""
-                    return {"doh_url": doh, "dot_host": dot, "api_latency_ms": latency, "api_ok": True}
-                except Exception as exc:  # noqa: BLE001
-                    last = exc
-                    if attempt < 2:
-                        time.sleep(1.0)
-            print(f"Подключение не подтверждено: {last}")
-            return {"doh_url": "", "dot_host": "", "api_latency_ms": None, "api_ok": False}
-
-        def done(info):
-            self.conn = info
-            self._tick_header()
-            self.refresh_all()
-
-        Task(work, done, log_sink=self.log).start()
+        self.load_cloudflare_state()
 
     def refresh_connection_and_data(self):
-        self.verify_connection()
-        self.refresh_all()
+        self.load_cloudflare_state()
 
     def do_heal(self):
         def work():
@@ -540,12 +634,16 @@ class MainWindow(QMainWindow):
         def done(changed):
             if changed:
                 self.log(f"Мёртвые релеи заменены в {changed} группе(ах)", "ok")
+                QMessageBox.information(
+                    self, "Автозамена",
+                    f"Заменено групп: {changed}.\n\nПримените изменения кнопкой «Применить конфигурацию».")
             else:
                 self.log("Все Relay IP отвечают — замены не требуются", "ok")
+                QMessageBox.information(self, "Автозамена",
+                                        "Все текущие Relay IP отвечают — замены не требуются.")
             self.refresh_all()
 
-        self.log("Автозамена мёртвых релеев…", "info")
-        Task(work, done, log_sink=self.log).start()
+        self.run_async("heal", work, done, busy_text="Проверяю узлы…")
 
     def do_diagnose(self):
         groups = self.cfg.build_groups()
@@ -572,12 +670,13 @@ class MainWindow(QMainWindow):
             ok = sum(1 for r in results if r["ok"])
             self.last_diag = {"ts": time.strftime("%H:%M:%S"), "ok": ok, "total": len(results)}
             self.latency_history = [r["ms"] for r in results if r["ok"]] or self.latency_history
-            self.log(f"Диагностика: {ok}/{len(results)} релеев отвечают", "ok" if ok == len(results) else "bad")
+            self.log(f"Диагностика: {ok}/{len(results)} релеев отвечают",
+                     "ok" if ok == len(results) else "bad")
             self.refresh_all()
             self.go("diag")
+            self.pages["diag"].refresh()
 
-        self.log("Проверяю Relay IP…", "info")
-        Task(work, done, log_sink=self.log).start()
+        self.run_async("diag", work, done, busy_text="Проверяю…")
 
     def do_diagnose_and_go(self):
         self.do_diagnose()
@@ -607,13 +706,13 @@ class MainWindow(QMainWindow):
                 self.conn["api_ok"] = True
             self.log("Готово. DoH: " + (self.conn.get("doh_url") or "—"), "ok")
             self.refresh_all()
+            self.load_cloudflare_state()
             QMessageBox.information(
                 self, "Готово",
                 "Правила применены.\n\nDoH:\n" + (self.conn.get("doh_url") or "—") +
                 "\n\nDoT:\n" + (self.conn.get("dot_host") or "—"))
 
-        self.log("Быстрая настройка…", "info")
-        Task(work, done, self._err, log_sink=self.log).start()
+        self.run_async("apply", work, done, busy_text="Применяю…")
 
     def _err(self, message):
         self.log("Ошибка: " + message, "bad")
@@ -621,32 +720,39 @@ class MainWindow(QMainWindow):
 
     def check_updates(self):
         def work():
-            return self.core.fetch_latest_release_info(timeout=8)
+            return self.core.fetch_latest_release_info(timeout=10)
 
         def done(rel):
             tag = rel.get("tag_name") or "?"
-            has = self.core.parse_version(tag) > self.core.parse_version(self.core.APP_VERSION)
-            lines = [f"Установлено: v{self.core.APP_VERSION}", f"Последний релиз: {tag}",
-                     "→ Доступно обновление" if has else "→ У вас актуальная версия"]
+            current = self.core.parse_version(self.core.APP_VERSION)
+            latest = self.core.parse_version(tag)
+            has = latest > current
+            lines = [f"Установлено:  v{self.core.APP_VERSION}",
+                     f"Последний релиз: {tag}",
+                     ""]
+            if has:
+                lines.append("→ Доступно обновление.")
+            else:
+                lines.append("→ У вас актуальная версия.")
             for asset in rel.get("assets") or []:
                 if (asset.get("name") or "").lower().endswith(".exe"):
-                    lines.append("Скачать: " + (asset.get("browser_download_url") or ""))
+                    lines += ["", "Скачать:",
+                              asset.get("browser_download_url") or ""]
                     break
             body = (rel.get("body") or "").strip()
             if body:
-                lines += ["", "Что нового:"] + ["  " + ln for ln in body.splitlines()[:10]]
+                lines += ["", "Что нового:"] + ["  " + ln for ln in body.splitlines()[:14]]
             text = "\n".join(lines)
-            self.log(("Доступна версия " + tag) if has else "Обновлений нет", "ok" if has else "info")
             page = self.pages["settings"]
             if hasattr(page, "upd_out"):
                 page.upd_out.setPlainText(text)
+            self.log(("Доступна версия " + tag) if has else "Обновлений нет", "ok" if has else "info")
 
-        self.log("Проверяю релизы…", "info")
-        Task(work, done, lambda m: self.log("Ошибка обновлений: " + m, "bad"), log_sink=self.log).start()
+        self.run_async("updates", work, done, busy_text="Проверяю…")
 
     def sync_data(self):
         def work():
-            return self.core.refresh_data_from_repo(timeout=12.0)
+            return self.core.refresh_data_from_repo(timeout=15.0)
 
         def done(info):
             msg = (f"Обновлено из репозитория:\nгрупп: {info['groups']}\nRelay IP: {info['presets']}"
@@ -656,8 +762,7 @@ class MainWindow(QMainWindow):
             self.refresh_all()
             QMessageBox.information(self, "Данные", msg)
 
-        self.log("Загружаю data/*.json…", "info")
-        Task(work, done, self._err, log_sink=self.log).start()
+        self.run_async("sync", work, done, busy_text="Загружаю…")
 
     def export_data(self):
         payload = self.core.export_data_payload()
@@ -674,11 +779,38 @@ class MainWindow(QMainWindow):
 
     def cf_status(self):
         def work():
-            client = self.core.CloudflareGatewaySetup(self.cfg.account_id, self.cfg.api_token)
-            client.print_status()
+            client = self.core.CloudflareGatewaySetup(self.cfg.account_id, self.cfg.api_token, timeout=12.0)
+            rules = sorted(client._api_call("rules").get("result") or [],
+                           key=lambda r: r.get("precedence") or 0)
+            lists = client._api_call("lists").get("result") or []
+            locs = client._api_call("locations").get("result") or []
 
-        self.log("Запрашиваю статус Cloudflare…", "info")
-        Task(work, None, self._err, log_sink=self.log).start()
+            out = []
+            total = sum(int(l.get("count") or 0) for l in lists if l.get("type") == "DOMAIN")
+            out.append(f"Списки доменов: занято {total} из 1000 записей")
+            for lst in lists:
+                if lst.get("type") == "DOMAIN":
+                    out.append(f"  • {lst.get('name')} — {lst.get('count', 0)} дом.")
+            out.append("")
+            out.append(f"Правила Gateway ({len(rules)}):")
+            for r in rules:
+                ips = (r.get("rule_settings") or {}).get("override_ips") or []
+                info = ", ".join(ips) if ips else str(r.get("action"))
+                state = "ВКЛ" if r.get("enabled") else "ВЫКЛ"
+                out.append(f"  [{r.get('precedence', '-')}] [{state}] {r.get('name')} → {info}")
+            if locs:
+                sub = locs[0].get("doh_subdomain")
+                out.append("")
+                out.append(f"Точка DNS: {locs[0].get('name')}")
+                out.append(f"  DoH: https://{sub}.cloudflare-gateway.com/dns-query")
+                out.append(f"  DoT: {sub}.cloudflare-gateway.com")
+            return "\n".join(out)
+
+        def done(text):
+            self.pages["settings"].show_cf_output(text)
+            self.log("Статус Cloudflare получен", "ok")
+
+        self.run_async("cfstatus", work, done, busy_text="Запрашиваю…")
 
     def cf_cleanup(self):
         if not self.confirm("Очистка", "Удалить все DNS-правила и списки доменов?\n"
@@ -687,9 +819,48 @@ class MainWindow(QMainWindow):
 
         def work():
             self.core.CloudflareGatewaySetup(self.cfg.account_id, self.cfg.api_token).cleanup_existing_settings()
+            return "Готово."
 
-        Task(work, lambda r: (self.log("Очистка выполнена", "ok"), self.refresh_all()),
-             self._err, log_sink=self.log).start()
+        def done(_):
+            self.log("Очистка выполнена", "ok")
+            self.refresh_all()
+            self.load_cloudflare_state()
+
+        self.run_async("cfcleanup", work, done, busy_text="Удаляю…")
+
+    def set_autostart(self, enabled: bool):
+        """Автозапуск при входе в Windows (HKCU\\...\\Run)."""
+        if os.name != "nt":
+            self.log("Автозапуск поддерживается только в Windows", "bad")
+            return False
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                 r"Software\Microsoft\Windows\CurrentVersion\Run",
+                                 0, winreg.KEY_SET_VALUE)
+            name = "CloudflareDNSManager"
+            try:
+                if enabled:
+                    target = sys.executable
+                    if getattr(sys, "frozen", False):
+                        cmd = f'"{target}"'
+                    else:
+                        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_cf_dns.py")
+                        cmd = f'"{target}" "{script}"'
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, cmd)
+                    self.log("Автозапуск включён", "ok")
+                else:
+                    try:
+                        winreg.DeleteValue(key, name)
+                        self.log("Автозапуск выключен", "ok")
+                    except FileNotFoundError:
+                        pass
+            finally:
+                winreg.CloseKey(key)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Автозапуск: {exc}", "bad")
+            return False
 
 
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402

@@ -141,9 +141,9 @@ QFrame#inner { background: #0e1721; border: 1px solid #263543; border-radius: 9p
 QFrame#hline { background: #2a3948; max-height: 1px; border: none; }
 #cardTitle { font-size: 15px; font-weight: 700; color: #f7f9fc; }
 #cardMeta { font-size: 12px; color: #a7b4c3; }
-#statLabel { font-size: 12px; color: #a7b4c3; font-weight: 550; }
-#statValue { font-size: 20px; font-weight: 750; color: #f7f9fc; }
-#statValueOk { font-size: 20px; font-weight: 750; color: #5ee39a; }
+#statLabel { font-size: 11.5px; color: #a7b4c3; font-weight: 550; }
+#statValue { font-size: 18px; font-weight: 750; color: #f7f9fc; }
+#statValueOk { font-size: 18px; font-weight: 750; color: #5ee39a; }
 #mono { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; color: #d0dbe6; }
 #muted { color: #a7b4c3; font-size: 12px; }
 #dim { color: #8291a2; font-size: 11px; }

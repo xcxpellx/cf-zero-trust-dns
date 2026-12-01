@@ -183,12 +183,13 @@ class OverviewPage(Page):
 
         # статистика
         stats = QHBoxLayout()
-        stats.setSpacing(14)
+        stats.setSpacing(12)
         self.card_gateway = StatCard("shield", C["green"], "DNS Gateway", "—", True)
         self.card_groups = StatCard("layers", C["blue"], "Активные группы", "—")
         self.card_relays = StatCard("server", C["indigo"], "Relay IP", "—")
         self.card_rules = StatCard("cloud", C["violet"], "Домены в правилах", "—", art="progress")
         for c in (self.card_gateway, self.card_groups, self.card_relays, self.card_rules):
+            c.setMinimumWidth(190)
             stats.addWidget(c, 1)
         lay.addLayout(stats)
 
@@ -196,16 +197,18 @@ class OverviewPage(Page):
         row1 = QHBoxLayout()
         row1.setSpacing(14)
         self.act_card = Card("Состояние компонентов", "activity", "—")
+        self.act_card.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.act_box = QVBoxLayout()
         self.act_box.setSpacing(10)
         self.act_card.body().addLayout(self.act_box)
         row1.addWidget(self.act_card, 3)
 
         quick = Card("Быстрые действия", "bolt")
+        quick.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         qb = QVBoxLayout()
         qb.setSpacing(9)
-        qb.addWidget(btn("Применить конфигурацию", "primary", self.app.do_apply, "bolt"))
-        qb.addWidget(btn("Проверить Relay IP", "secondary", self.app.do_diagnose, "activity"))
+        qb.addWidget(self.app.track("apply", btn("Применить конфигурацию", "primary", self.app.do_apply, "bolt")))
+        qb.addWidget(self.app.track("diag", btn("Проверить Relay IP", "secondary", self.app.do_diagnose, "activity")))
         qb.addWidget(btn("Открыть журнал", "secondary", self.app.show_logs, "list"))
         quick.body().addLayout(qb)
         row1.addWidget(quick, 2)
@@ -250,8 +253,10 @@ class OverviewPage(Page):
         sl.addWidget(L("Последняя диагностика", "cardTitle"))
         self.strip_items = QHBoxLayout()
         self.strip_items.setSpacing(22)
-        sl.addLayout(self.strip_items)
-        sl.addStretch(1)
+        self.strip_card = QWidget()
+        self.strip_card.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.strip_card.setLayout(self.strip_items)
+        sl.addWidget(self.strip_card, 1)
         self.strip_time = L("Обновлено: —", "muted")
         sl.addWidget(self.strip_time)
         link = btn("Открыть журнал →", "link", self.app.show_logs)
@@ -377,6 +382,11 @@ class OverviewPage(Page):
         self.strip_items.addWidget(self._strip_item("Cloudflare API", ok, "Успешно" if ok else "Не подключено"))
         self.strip_items.addWidget(self._strip_item(
             "Диагностика релеев", diag_ok, f"{ld['ok']} из {ld['total']} доступны" if ld else "не запускалась"))
+        self.strip_items.addWidget(self._strip_item(
+            "Правила Cloudflare",
+            bool(self.app.cf_rules),
+            f"{len(self.app.cf_rules)} правил · {self.app.cf_total_items} доменов"
+            if self.app.cf_rules else "нет данных"))
         self.strip_time.setText("Обновлено: " + (ld["ts"] if ld else "—"))
 
     def _clear_layout(self, lay):
@@ -410,6 +420,7 @@ class OverviewPage(Page):
 
     def _strip_item(self, label, good, value="Успешно"):
         w = QWidget()
+        w.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
@@ -685,9 +696,12 @@ class RelaysPage(Page):
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        bar.addWidget(btn("Автозамена мёртвых релеев", "primary", self.app.do_heal, "shield"))
+        bar.addWidget(self.app.track(
+            "heal", btn("Автозамена мёртвых релеев", "primary", self.app.do_heal, "shield")))
         bar.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
         bar.addStretch(1)
+        bar.addWidget(self.app.track(
+            "diag", btn("Проверить все IP", "secondary", self.app.do_diagnose, "activity")))
         bar.addWidget(L("Параллельная проверка TCP + TLS", "muted"))
         lay.addLayout(bar)
 
@@ -802,7 +816,8 @@ class DiagPage(Page):
         dl.addLayout(box)
         dl.addStretch(1)
         left.addWidget(self.done_card)
-        left.addWidget(btn("Запустить проверку", "primary", self.app.do_diagnose, "refresh"))
+        left.addWidget(self.app.track(
+            "diag", btn("Запустить проверку", "primary", self.app.do_diagnose, "refresh")))
         left.addStretch(1)
         cl.addLayout(left, 3)
 
@@ -994,10 +1009,12 @@ class ProfilePage(Page):
         tok.body().addLayout(rowt)
         brows = QHBoxLayout()
         brows.setSpacing(8)
-        brows.addWidget(btn("Сохранить", "primary", self._save))
-        brows.addWidget(btn("Проверить", "secondary", self._verify))
+        brows.addWidget(self.app.track("psave", btn("Сохранить", "primary", self._save)))
+        brows.addWidget(self.app.track("pverify", btn("Проверить", "secondary", self._verify)))
         brows.addWidget(btn("Сбросить", "danger", self._reset))
         tok.body().addLayout(brows)
+        self.profile_status = L("", "muted")
+        tok.body().addWidget(self.profile_status)
         tok.body().addStretch(1)
         row.addWidget(tok, 1)
         outer.addLayout(row)
@@ -1048,10 +1065,12 @@ class ProfilePage(Page):
         self.cfg.save()
         self.token_edit.clear()
         self.app.log("Профиль сохранён", "ok")
-        self.app.verify_connection()
+        self.profile_status.setText("Ключи сохранены, проверяю подключение…")
+        self.app.load_cloudflare_state()
 
     def _verify(self):
-        self.app.verify_connection()
+        self.profile_status.setText("Проверяю подключение…")
+        self.app.load_cloudflare_state()
 
     def _reset(self):
         if self.app.confirm("Сброс", "Удалить сохранённые Account ID и API Token с диска?"):
@@ -1068,6 +1087,20 @@ class ProfilePage(Page):
             self.token_edit.setPlaceholderText("••••••••••••  (сохранён)")
         else:
             self.token_edit.setPlaceholderText("Вставьте API Token")
+        ok = bool(self.app.conn.get("api_ok"))
+        lat = self.app.conn.get("api_latency_ms")
+        if ok:
+            self.profile_status.setText(
+                "✓ Cloudflare API отвечает" + (f" · {lat} мс" if lat else ""))
+            self.profile_status.setObjectName("ok")
+        elif self.cfg.api_token:
+            self.profile_status.setText("✗ Подключение не подтверждено — проверьте токен и права")
+            self.profile_status.setObjectName("bad")
+        else:
+            self.profile_status.setText("Ключи не заданы")
+            self.profile_status.setObjectName("muted")
+        self.profile_status.style().unpolish(self.profile_status)
+        self.profile_status.style().polish(self.profile_status)
 
 
 # ----------------------------------------------------------------------------
@@ -1104,12 +1137,13 @@ class SettingsPage(Page):
         c = L("© 2026 xcxpellx", "dim")
         c.setAlignment(Qt.AlignCenter)
         about.body().addWidget(c)
-        about.body().addWidget(btn("Проверить обновления", "secondary", self.app.check_updates, "refresh"))
+        about.body().addWidget(self.app.track(
+            "updates", btn("Проверить обновления", "secondary", self.app.check_updates, "refresh")))
         side.addWidget(about)
         side.addStretch(1)
         outer.addLayout(side, 1)
 
-    def _toggle_row(self, title, subtitle, key, default=True):
+    def _toggle_row(self, title, subtitle, key, default=True, on_change=None):
         w = QWidget()
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 6, 0, 6)
@@ -1120,7 +1154,10 @@ class SettingsPage(Page):
             box.addWidget(L(subtitle, "muted"))
         lay.addLayout(box, 1)
         sw = Toggle(self.app.setting(key, default))
-        sw.toggled.connect(lambda v, k=key: self.app.set_setting(k, v))
+        if on_change:
+            sw.toggled.connect(lambda v: on_change(v))
+        else:
+            sw.toggled.connect(lambda v, k=key: self.app.set_setting(k, v))
         lay.addWidget(sw)
         return w
 
@@ -1131,24 +1168,23 @@ class SettingsPage(Page):
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(4)
         card = Card("", "", "")
-        row = QWidget()
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 6, 0, 6)
-        rl.addWidget(L("Язык интерфейса"))
-        rl.addStretch(1)
-        combo = make_combo(["Русский", "English"])
-        combo.setFixedWidth(160)
-        rl.addWidget(combo)
-        card.body().addWidget(row)
+        card.body().addWidget(self._toggle_row(
+            "Автозапуск приложения", "Запускать вместе с Windows", "autostart",
+            on_change=self._autostart))
         card.body().addWidget(hline())
-        card.body().addWidget(self._toggle_row("Автозапуск приложения", "Запускать вместе с Windows", "autostart"))
-        card.body().addWidget(hline())
-        card.body().addWidget(self._toggle_row("Проверять обновления", "При запуске искать новый релиз", "check_updates"))
-        card.body().addWidget(hline())
-        card.body().addWidget(self._toggle_row("Уведомления в системе", "Показывать статус проверок", "notifications"))
+        card.body().addWidget(self._toggle_row(
+            "Проверять обновления при запуске", "Показывать баннер о новом релизе", "check_updates",
+            on_change=lambda v: self.app.set_setting("check_updates", v)))
         lay.addWidget(card)
+        lay.addWidget(L("Язык интерфейса — русский. Локализация появится в следующих версиях.",
+                        "dim"))
         lay.addStretch(1)
         return w
+
+    def _autostart(self, value):
+        okk = self.app.set_autostart(bool(value))
+        if okk:
+            self.app.set_setting("autostart", bool(value))
 
     def _updates_tab(self):
         w = QWidget()
@@ -1178,7 +1214,8 @@ class SettingsPage(Page):
                                 "обновляются без пересборки .exe. Локальные правки приоритетнее.", "muted", wrap=560))
         r = QHBoxLayout()
         r.setSpacing(8)
-        r.addWidget(btn("Загрузить из репозитория", "primary", self.app.sync_data, "refresh"))
+        r.addWidget(self.app.track(
+            "sync", btn("Загрузить из репозитория", "primary", self.app.sync_data, "refresh")))
         r.addWidget(btn("Экспортировать в JSON", "secondary", self.app.export_data, "copy"))
         r.addStretch(1)
         card.body().addLayout(r)
@@ -1195,18 +1232,25 @@ class SettingsPage(Page):
         cf = Card("Cloudflare Gateway", "cloud")
         r = QHBoxLayout()
         r.setSpacing(8)
-        r.addWidget(btn("Показать статус", "secondary", self.app.cf_status, "list"))
-        r.addWidget(btn("Удалить правила и списки", "danger", self.app.cf_cleanup))
+        r.addWidget(self.app.track(
+            "cfstatus", btn("Показать статус", "secondary", self.app.cf_status, "list")))
+        r.addWidget(self.app.track(
+            "cfcleanup", btn("Удалить правила и списки", "danger", self.app.cf_cleanup)))
         r.addStretch(1)
         cf.body().addLayout(r)
         self.cf_out = QPlainTextEdit()
         self.cf_out.setReadOnly(True)
-        self.cf_out.setFixedHeight(150)
+        self.cf_out.setFixedHeight(220)
+        self.cf_out.setPlainText("Нажмите «Показать статус» — здесь появятся правила, "
+                                 "списки доменов и адреса DoH/DoT из вашего аккаунта.")
         cf.body().addWidget(self.cf_out)
         lay.addWidget(cf)
         lay.addWidget(btn("Открыть журнал", "secondary", self.app.show_logs, "list"))
         lay.addStretch(1)
         return w
+
+    def show_cf_output(self, text: str):
+        self.cf_out.setPlainText(text)
 
     def refresh(self):
         self.ver_lbl.setText("Версия: " + self.app.core.APP_VERSION)
