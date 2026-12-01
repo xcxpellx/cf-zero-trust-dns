@@ -4,9 +4,9 @@
 
 import time
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout,
-                               QHeaderView, QInputDialog, QLabel, QLineEdit,
+                               QHeaderView, QInputDialog, QLabel, QLineEdit, QGridLayout,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
                                QWidget)
@@ -406,58 +406,92 @@ class OverviewPage(Page):
 # ДОМЕННЫЕ ГРУППЫ
 # ----------------------------------------------------------------------------
 class GroupsPage(Page):
+    """Список групп с подробностями и быстрым просмотром доменов."""
+
     def build(self):
-        outer = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(14)
 
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 6, 16)
-        card = Card("", "", "")
-        card.root.setContentsMargins(4, 4, 4, 4)
+        inner = QWidget()
+        page_lay = QVBoxLayout(inner)
+        page_lay.setContentsMargins(0, 0, 6, 16)
+        page_lay.setSpacing(14)
+
+        # Верхняя таблица занимает всю доступную ширину: длинные имена
+        # групп и IP-адреса больше не сжимаются из-за узкой левой колонки.
+        table_card = Card("Группы маршрутизации", "layers", "")
         self.table = table_base(["Группа", "Домены", "Relay IP", "Статус", ""])
-        set_cols(self.table, [None, 92, 146, 86, 40])
+        set_cols(self.table, [None, 104, 170, 94, 44])
+        header = self.table.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for col in (1, 2, 3):
+            item = self.table.horizontalHeaderItem(col)
+            if item:
+                item.setTextAlignment(Qt.AlignCenter | Qt.AlignVCenter)
+        self.table.horizontalHeaderItem(4).setText("")
         self.table.itemSelectionChanged.connect(self._selection)
-        card.body().addWidget(self.table)
-        ll.addWidget(card)
-        ll.addStretch(1)
-        outer.addWidget(scroll_wrap(left), 3)
+        table_card.body().addWidget(self.table)
+        page_lay.addWidget(table_card)
 
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 6, 16)
+        # Нижняя зона: краткая информация и реальный состав выбранной группы.
+        bottom = QHBoxLayout()
+        bottom.setSpacing(14)
+
         info = Card("Информация о группе", "list")
-        info.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.info_body = QVBoxLayout()
-        self.info_body.setSpacing(12)
+        self.info_body.setSpacing(10)
         info.body().addLayout(self.info_body)
 
         self.i_name = self._info_row("Название группы", "—", bold=True, multiline=True)
         self.i_domains = self._info_row("Доменов в группе", "—")
         self.i_relay = self._info_row("Relay IP", "—")
-        self.i_desc = L("", "muted")
+        self.i_desc = L("Выберите группу в таблице.", "muted")
         self.i_desc.setWordWrap(True)
-        self.i_desc.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-
+        self.i_desc.setMinimumHeight(34)
         for w in (self.i_name, self.i_domains, self.i_relay):
             self.info_body.addWidget(w)
         self.info_body.addWidget(hline())
         self.info_body.addWidget(L("Описание", "muted"))
         self.info_body.addWidget(self.i_desc)
-        self.info_body.addSpacing(4)
+        self.info_body.addStretch(1)
+        bottom.addWidget(info, 1)
+
+        domains_card = Card("Состав выбранной группы", "globe", "—")
+        self.domains_card = domains_card
+        self.domain_grid = QGridLayout()
+        self.domain_grid.setContentsMargins(0, 0, 0, 0)
+        self.domain_grid.setHorizontalSpacing(9)
+        self.domain_grid.setVerticalSpacing(8)
+        self.domain_grid.setColumnStretch(0, 1)
+        self.domain_grid.setColumnStretch(1, 1)
+        domains_card.body().addLayout(self.domain_grid)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(10)
+        self.domains_hint = L("Домены доступны для просмотра; изменения — через редактор.", "muted")
+        self.domains_hint.setWordWrap(True)
+        footer.addWidget(self.domains_hint, 1)
         self.info_edit = btn("Редактировать состав", "secondary", self._edit_selected, "settings_slider")
-        info.body().addWidget(self.info_edit)
-        rl.addWidget(info)
-        rl.addStretch(1)
-        outer.addWidget(scroll_wrap(right), 2)
+        footer.addWidget(self.info_edit)
+        domains_card.body().addLayout(footer)
+        bottom.addWidget(domains_card, 2)
+
+        page_lay.addLayout(bottom)
+        page_lay.addStretch(1)
+        outer.addWidget(scroll_wrap(inner))
 
     def refresh(self):
+        selected_name = None
+        selected = self._selected()
+        if selected:
+            selected_name = selected.get("list_name")
+
         self.table.setRowCount(0)
+        selected_row = -1
         for idx, g in enumerate(self.groups):
             r = self.table.rowCount()
             self.table.insertRow(r)
-            item = QTableWidgetItem("  " + g["label"])
+            item = QTableWidgetItem(g["label"])
             item.setForeground(QColor(C["text"]))
             f = item.font()
             f.setBold(True)
@@ -466,26 +500,43 @@ class GroupsPage(Page):
             item.setToolTip(g["label"])
             item.setIcon(self._badge(idx))
             self.table.setItem(r, 0, item)
-            self.table.setItem(r, 1, cell(f"{len(g['domains'])} дом.", "muted"))
-            self.table.setItem(r, 2, cell(", ".join(g["override_ips"]) or "—", "muted"))
+
+            count_item = cell(f"{len(g['domains'])} дом.", "muted", Qt.AlignCenter)
+            count_item.setToolTip("Доменов в группе: " + str(len(g["domains"])))
+            self.table.setItem(r, 1, count_item)
+
+            relay_text = ", ".join(g["override_ips"]) or "—"
+            relay_item = cell(relay_text, "muted", Qt.AlignCenter)
+            relay_item.setToolTip(relay_text)
+            self.table.setItem(r, 2, relay_item)
+
             holder = QWidget()
+            holder.setAttribute(Qt.WA_StyledBackground, True)
             holder.setStyleSheet("background: transparent;")
             hl = QHBoxLayout(holder)
-            hl.setContentsMargins(0, 0, 8, 0)
+            hl.setContentsMargins(0, 0, 6, 0)
             hl.addStretch(1)
             sw = Toggle(g["default_enabled"])
+            sw.setToolTip("Отключить группу" if g["default_enabled"] else "Включить группу")
             sw.toggled.connect(lambda v, ln=g["list_name"]: self.app.toggle_group(ln, v))
             hl.addWidget(sw)
             self.table.setCellWidget(r, 3, holder)
+
             dots = QPushButton("⋯")
-            dots.setObjectName("link")
+            dots.setObjectName("rowAction")
+            dots.setFixedSize(30, 30)
+            dots.setToolTip("Действия с группой")
             dots.setCursor(Qt.PointingHandCursor)
             dots.clicked.connect(lambda _=False, ln=g["list_name"]: self.app.group_menu(ln))
             self.table.setCellWidget(r, 4, dots)
-        self.table.setFixedHeight(max(1, self.table.rowCount()) * 46 + 36)
+
+            if selected_name and g["list_name"] == selected_name:
+                selected_row = r
+
+        self.table.setFixedHeight(max(1, self.table.rowCount()) * 46 + 38)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        if self.table.rowCount() and not self.table.selectedItems():
-            self.table.selectRow(0)
+        if self.table.rowCount():
+            self.table.selectRow(selected_row if selected_row >= 0 else 0)
         self._selection()
 
     def _badge(self, idx):
@@ -516,7 +567,16 @@ class GroupsPage(Page):
     def _selection(self):
         g = self._selected()
         if not g:
+            self.i_name._value.setText("—")
+            self.i_domains._value.setText("—")
+            self.i_relay._value.setText("—")
+            self.i_desc.setText("Выберите группу в таблице.")
+            self.domains_card.set_meta("—")
+            self._render_domain_preview([])
+            self.info_edit.setEnabled(False)
             return
+
+        self.info_edit.setEnabled(True)
         self.i_name._value.setText(g["label"])
         self.i_domains._value.setText(str(len(g["domains"])))
         self.i_relay._value.setText(", ".join(g["override_ips"]) or "—")
@@ -525,6 +585,45 @@ class GroupsPage(Page):
             f"{', '.join(g['override_ips']) or '—'}."
             + (" Пользовательская группа." if g.get("custom") else "")
         )
+        self.domains_card.set_meta(f"{len(g['domains'])} дом.")
+        self._render_domain_preview(g.get("domains") or [])
+
+    def _render_domain_preview(self, domains):
+        while self.domain_grid.count():
+            item = self.domain_grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        if not domains:
+            empty = L("В этой группе пока нет доменов.", "muted")
+            self.domain_grid.addWidget(empty, 0, 0, 1, 2)
+            return
+
+        limit = 12
+        for index, domain in enumerate(domains[:limit]):
+            chip = QFrame()
+            chip.setObjectName("domainChip")
+            chip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            chip.setFixedHeight(32)
+            row = QHBoxLayout(chip)
+            row.setContentsMargins(9, 0, 9, 0)
+            row.setSpacing(7)
+            marker = QLabel("•")
+            marker.setStyleSheet("color: #82aef5; font-size: 15px; font-weight: 700;")
+            row.addWidget(marker)
+            text = QLabel(QFontMetrics(self.font()).elidedText(str(domain), Qt.ElideMiddle, 260))
+            text.setObjectName("domainChipText")
+            text.setToolTip(str(domain))
+            text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            row.addWidget(text, 1)
+            self.domain_grid.addWidget(chip, index // 2, index % 2)
+
+        if len(domains) > limit:
+            more = L(f"И ещё {len(domains) - limit} доменов — откройте редактор для полного списка.", "muted")
+            more.setWordWrap(True)
+            self.domain_grid.addWidget(more, (limit + 1) // 2, 0, 1, 2)
 
     def _info_row(self, key, value, bold=False, multiline=False):
         w = QWidget()

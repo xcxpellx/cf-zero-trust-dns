@@ -84,7 +84,8 @@ QPushButton#primary {
 QPushButton#primary:hover { background: #ff9638; border-color: #ffb06a; color: #211204; }
 QPushButton#primary:pressed { background: #d96d12; border-color: #d96d12; color: #fff7ed; }
 QPushButton#primary:disabled {
-  background: #70451f; color: #fff0dc; border: 1px solid #9a642f;
+  /* Disabled action remains readable; dark text/icon keep sufficient contrast. */
+  background: #bf7835; color: #241405; border: 1px solid #d59a61;
 }
 QPushButton#secondary {
   background: #182431; border: 1px solid #344657; border-radius: 9px;
@@ -99,6 +100,12 @@ QPushButton#link {
 }
 QPushButton#link:hover { color: #c1d8ff; background: rgba(141, 183, 255, 0.11); }
 QPushButton#link:pressed { color: #e4efff; }
+QPushButton#rowAction {
+  background: #172431; border: 1px solid #304354; border-radius: 7px;
+  color: #bac8d6; font-size: 17px; font-weight: 700; padding: 0;
+}
+QPushButton#rowAction:hover { background: #263b4e; border-color: #5a7187; color: #ffffff; }
+QPushButton#rowAction:pressed { background: #101923; }
 QPushButton#danger {
   background: #28191e; border: 1px solid #633640; border-radius: 9px;
   padding: 8px 15px; color: #ffb0b5; font-size: 13px; font-weight: 650;
@@ -160,15 +167,15 @@ QComboBox QAbstractItemView {
 
 /* Tables — including explicit selected text color to avoid black-on-blue rows */
 QTableWidget {
-  background: #121c27; alternate-background-color: #101923;
+  background: #121c27; alternate-background-color: #15202b;
   border: none; gridline-color: transparent; color: #edf2f7;
-  selection-background-color: #263c53; selection-color: #ffffff;
+  selection-background-color: #28435b; selection-color: #ffffff;
 }
-QTableWidget::item { padding: 7px 5px; border-bottom: 1px solid #202e3c; color: #e7eef5; }
-QTableWidget::item:hover { background: #1a2a39; color: #ffffff; }
-QTableWidget::item:selected { background: #2a4058; color: #ffffff; }
-QTableWidget::item:selected:active { background: #2a4058; color: #ffffff; }
-QTableWidget::item:selected:!active { background: #213449; color: #eef4fa; }
+QTableWidget::item { padding: 7px 6px; border-bottom: 1px solid #202e3c; color: #e7eef5; }
+QTableWidget::item:hover { background: #1b2b39; color: #ffffff; }
+QTableWidget::item:selected { background: #28435b; color: #ffffff; }
+QTableWidget::item:selected:active { background: #28435b; color: #ffffff; }
+QTableWidget::item:selected:!active { background: #22394e; color: #ffffff; }
 QHeaderView { background: #121c27; }
 QHeaderView::section {
   background: #172330; color: #a5b2c0; border: none;

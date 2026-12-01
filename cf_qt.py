@@ -30,7 +30,7 @@ PAGE_DEFS = [
 ]
 
 TITLES = {
-    "overview": ("Состояние DNS", "Cloudflare Zero Trust DNS работает корректно"),
+    "overview": ("Состояние DNS", "Мониторинг Cloudflare Gateway, доменных групп и Relay IP"),
     "groups": ("Доменные группы", "Управление группами доменов"),
     "relays": ("Relay IP", "Адреса зарубежных узлов для DNS Override"),
     "diag": ("Диагностика", "Проверка работы Relay IP и DNS"),
@@ -280,6 +280,7 @@ class MainWindow(QMainWindow):
         self.subtitle.setText(sub)
         self._build_actions(key)
         self.pages[key].refresh()
+        self._tick_header()
 
     def _build_actions(self, key):
         while self.actions.count():
@@ -317,6 +318,13 @@ class MainWindow(QMainWindow):
         self.pill.setText("● Подключено" if ok else ("● Не подключено" if has else "● Ключи не заданы"))
         self.pill.style().unpolish(self.pill)
         self.pill.style().polish(self.pill)
+        if self.page == "overview":
+            if ok:
+                self.subtitle.setText("Подключение к Cloudflare Zero Trust установлено")
+            elif has:
+                self.subtitle.setText("Ключи сохранены, но подключение не подтверждено — проверьте профиль")
+            else:
+                self.subtitle.setText("Добавьте Account ID и API Token в разделе «Профиль» для настройки DNS")
 
     # ---------------------------------------------------------------- данные
     def refresh_all(self):

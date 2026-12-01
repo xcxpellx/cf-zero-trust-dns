@@ -160,11 +160,21 @@ class Equalizer(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = float(self.width()), float(self.height())
-        values = self.bars if self.bars else [6, 8, 7, 9, 8, 10, 7, 9, 8, 10, 9, 8]
+        # No probe history means no network activity data. Draw a quiet baseline
+        # instead of decorative bars that could be mistaken for real measurements.
+        if not self.bars:
+            pen = QPen(QColor("#344657"))
+            pen.setWidthF(1.2)
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(2.0, h - 4.0), QPointF(w - 2.0, h - 4.0))
+            return
+
+        values = self.bars
         n = len(values)
         gap = 4.0
         bw = max(3.0, (w - gap * (n - 1)) / n)
-        col = QColor(self.color if self.bars else "#26344a")
+        col = QColor(self.color)
         mx = max(values) or 1
         for i, v in enumerate(values):
             bh = max(4.0, h * v / mx)
