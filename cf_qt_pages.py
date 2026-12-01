@@ -2,21 +2,17 @@
 # -*- coding: utf-8 -*-
 """Страницы PySide6-приложения Cloudflare DNS Manager."""
 
-import json
 import time
-from concurrent.futures import ThreadPoolExecutor
+from PySide6.QtCore import QRectF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout,
+                               QHeaderView, QInputDialog, QLabel, QLineEdit,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+                               QWidget)
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialog, QFrame,
-                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSizePolicy, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QVBoxLayout, QWidget)
-
-from cf_qt_style import C, GROUP_COLORS, Icon, paint_icon
-from cf_qt_widgets import (Card, Equalizer, ProgressLine, Sparkline, StatCard, Task, Toggle,
-                           copy_text)
+from cf_qt_style import C, GROUP_COLORS, Icon
+from cf_qt_widgets import Card, Equalizer, Sparkline, StatCard, Toggle, copy_text
 
 
 # ----------------------------------------------------------------------------
@@ -42,7 +38,7 @@ def btn(text: str, kind: str = "secondary", slot=None, icon: str = "") -> QPushB
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     if icon:
-        b.setIcon(Icon(icon, "#1d1206" if kind == "primary" else "#c9d4e4", 15).as_icon())
+        b.setIcon(Icon(icon, "#1c1106" if kind == "primary" else "#cbd5e6", 15).as_icon())
         b.setIconSize(QSize(15, 15))
     if slot:
         b.clicked.connect(slot)
@@ -82,7 +78,6 @@ def table_base(cols) -> QTableWidget:
 
 
 def set_cols(t: QTableWidget, widths):
-    """widths: None — растягиваемая колонка, число — фиксированная ширина."""
     hh = t.horizontalHeader()
     for i, w in enumerate(widths):
         if w is None:
@@ -95,7 +90,8 @@ def set_cols(t: QTableWidget, widths):
 def cell(text: str, obj: str = "", align=None, bold=False) -> QTableWidgetItem:
     it = QTableWidgetItem(text)
     if obj:
-        it.setForeground(QColor(C["muted"] if obj == "muted" else C["text"]))
+        color_map = {"muted": C["muted"], "ok": C["green_soft"], "bad": C["red"]}
+        it.setForeground(QColor(color_map.get(obj, C["text"])))
     if bold:
         f = it.font()
         f.setBold(True)
@@ -106,34 +102,12 @@ def cell(text: str, obj: str = "", align=None, bold=False) -> QTableWidgetItem:
     return it
 
 
-def hbox(*widgets, spacing=10, margins=(0, 0, 0, 0), stretch_last=False):
-    lay = QHBoxLayout()
-    lay.setSpacing(spacing)
-    lay.setContentsMargins(*margins)
-    for w in widgets:
-        if w is None:
-            lay.addStretch(1)
-        elif isinstance(w, QWidget):
-            lay.addWidget(w)
-        else:
-            lay.addLayout(w)
-    if stretch_last:
-        lay.addStretch(1)
-    return lay
-
-
-def vbox(*widgets, spacing=10, margins=(0, 0, 0, 0)):
-    lay = QVBoxLayout()
-    lay.setSpacing(spacing)
-    lay.setContentsMargins(*margins)
-    for w in widgets:
-        if w is None:
-            lay.addStretch(1)
-        elif isinstance(w, QWidget):
-            lay.addWidget(w)
-        else:
-            lay.addLayout(w)
-    return lay
+def _plural_nodes(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} узел"
+    if 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14):
+        return f"{n} узла"
+    return f"{n} узлов"
 
 
 class Page(QWidget):
@@ -149,7 +123,6 @@ class Page(QWidget):
     def refresh(self):
         pass
 
-    # доступ к данным приложения
     @property
     def groups(self):
         return self.app.groups
@@ -174,10 +147,10 @@ class OverviewPage(Page):
         # статистика
         stats = QHBoxLayout()
         stats.setSpacing(14)
-        self.card_gateway = StatCard("shield", C["green"], "DNS Gateway", "—", True, art="spark")
-        self.card_groups = StatCard("layers", C["blue"], "Активные группы", "—", art="people")
-        self.card_relays = StatCard("server", C["indigo"], "Relay IP", "—", art="bars")
-        self.card_rules = StatCard("cloud", C["violet"], "Правила Cloudflare", "—", art="progress")
+        self.card_gateway = StatCard("shield", C["green"], "DNS Gateway", "—", True)
+        self.card_groups = StatCard("layers", C["blue"], "Активные группы", "—")
+        self.card_relays = StatCard("server", C["indigo"], "Relay IP", "—")
+        self.card_rules = StatCard("cloud", C["violet"], "Домены в правилах", "—", art="progress")
         for c in (self.card_gateway, self.card_groups, self.card_relays, self.card_rules):
             stats.addWidget(c, 1)
         lay.addLayout(stats)
@@ -185,18 +158,18 @@ class OverviewPage(Page):
         # активность + быстрые действия
         row1 = QHBoxLayout()
         row1.setSpacing(14)
-        act = Card("Последняя активность", "activity", "2 мин. назад")
+        self.act_card = Card("Состояние компонентов", "activity", "—")
         self.act_box = QVBoxLayout()
         self.act_box.setSpacing(10)
-        act.body().addLayout(self.act_box)
-        row1.addWidget(act, 3)
+        self.act_card.body().addLayout(self.act_box)
+        row1.addWidget(self.act_card, 3)
 
         quick = Card("Быстрые действия", "bolt")
         qb = QVBoxLayout()
-        qb.setSpacing(10)
-        qb.addWidget(btn("Проверить статус", "primary", self.app.do_apply, "bolt"))
-        qb.addWidget(btn("Открыть логи", "secondary", self.app.show_logs, "list"))
-        qb.addWidget(btn("Настройки", "secondary", lambda: self.app.go("settings"), "gear"))
+        qb.setSpacing(9)
+        qb.addWidget(btn("Применить конфигурацию", "primary", self.app.do_apply, "bolt"))
+        qb.addWidget(btn("Проверить Relay IP", "secondary", self.app.do_diagnose, "activity"))
+        qb.addWidget(btn("Открыть журнал", "secondary", self.app.show_logs, "list"))
         quick.body().addLayout(qb)
         row1.addWidget(quick, 2)
         lay.addLayout(row1)
@@ -204,19 +177,19 @@ class OverviewPage(Page):
         # группы + подключение
         row2 = QHBoxLayout()
         row2.setSpacing(14)
-        gcard = Card("Доменные группы", "layers", "—")
+        self.gcard = Card("Доменные группы", "layers", "—")
         self.ov_table = table_base(["Группа", "Домены", "Relay IP", "Статус"])
-        set_cols(self.ov_table, [None, 84, 84, 84])
-        self.ov_table.setFixedHeight(7 * 44 + 36)
-        self.ov_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        set_cols(self.ov_table, [None, 86, 118, 76])
+        self.ov_table.setFixedHeight(8 * 44 + 36)
+        self.ov_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.ov_table.cellDoubleClicked.connect(lambda r, c: self.app.go("groups"))
-        gcard.body().addWidget(self.ov_table)
-        row2.addWidget(gcard, 3)
+        self.gcard.body().addWidget(self.ov_table)
+        row2.addWidget(self.gcard, 3)
 
         conn = Card("", "")
         trow = QHBoxLayout()
         trow.setSpacing(8)
-        trow.addWidget(Icon("wifi", "#8b97ad", 19))
+        trow.addWidget(Icon("wifi", "#8b98ae", 18))
         trow.addWidget(L("Подключение", "cardTitle"))
         self.dot = QLabel("●")
         self.dot.setStyleSheet("color: #22c55e; font-size: 12px;")
@@ -236,7 +209,7 @@ class OverviewPage(Page):
         sl = QHBoxLayout(strip)
         sl.setContentsMargins(18, 14, 18, 14)
         sl.setSpacing(16)
-        sl.addWidget(Icon("activity", "#60a5fa", 19))
+        sl.addWidget(Icon("activity", "#3b82f6", 18))
         sl.addWidget(L("Последняя диагностика", "cardTitle"))
         self.strip_items = QHBoxLayout()
         self.strip_items.setSpacing(22)
@@ -251,7 +224,6 @@ class OverviewPage(Page):
 
         outer.addWidget(scroll_wrap(inner))
 
-    # ---- динамика
     def refresh(self):
         groups = self.groups
         active = sum(1 for g in groups if g["default_enabled"])
@@ -262,43 +234,49 @@ class OverviewPage(Page):
                     relay_ips.append(ip)
         total_domains = sum(len(g["domains"]) for g in groups)
         ok = bool(self.conn.get("api_ok"))
+        ld = self.app.last_diag
 
         self.card_gateway.set_value("Активен" if ok else "Не активен", ok)
         self.card_groups.set_value(f"{active} из {len(groups)}")
-        self.card_relays.set_value(f"{len(relay_ips)} узла")
+        self.card_relays.set_value(_plural_nodes(len(relay_ips)))
         self.card_rules.set_value(f"{total_domains} / 1000")
         self.card_rules.set_progress(min(1.0, total_domains / 1000.0))
 
-        # активность
+        self.act_card.set_meta(f"проверено в {ld['ts']}" if ld else time.strftime("обновлено в %H:%M"))
+
         while self.act_box.count():
             item = self.act_box.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+
+        diag_ok = bool(ld) and ld.get("ok") == ld.get("total")
+        diag_label = (f"{ld['ok']} из {ld['total']} OK" if ld else "не проверялось")
         checks = [
-            ("Проверка DNS Gateway", ok),
-            ("Проверка Relay IP", bool(self.app.last_diag and self.app.last_diag.get("ok"))),
-            ("Проверка подключения к Cloudflare", ok),
+            ("Cloudflare Zero Trust API", ok, "подключено" if ok else "нет связи"),
+            ("Шлюз DoH / DoT", bool(self.conn.get("doh_url")), "настроен" if self.conn.get("doh_url") else "не задан"),
+            ("Доступность Relay IP", diag_ok, diag_label),
         ]
-        for text, good in checks:
+        for text, good, status_txt in checks:
             row = QWidget()
             rl = QHBoxLayout(row)
-            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setContentsMargins(0, 2, 0, 2)
             rl.setSpacing(10)
             badge = QLabel("✓" if good else "!")
             badge.setFixedSize(20, 20)
             badge.setAlignment(Qt.AlignCenter)
             badge.setStyleSheet(
                 "background: %s; color: %s; border-radius: 6px; font-weight: 700; font-size: 11px;"
-                % ("#123024" if good else "#301517", "#4ade80" if good else "#f87171"))
+                % ("#0e261a" if good else "#261013", "#34d399" if good else "#f87171")
+            )
             rl.addWidget(badge)
-            rl.addWidget(L(text, "", bold_size=0))
+            rl.addWidget(L(text))
             rl.addStretch(1)
-            rl.addWidget(L("успешно" if good else "нет данных", "ok" if good else "bad"))
+            rl.addWidget(L(status_txt, "ok" if good else "muted"))
             self.act_box.addWidget(row)
 
         # таблица групп
         self.ov_table.setRowCount(0)
-        for idx, g in enumerate(groups):
+        for g in groups:
             r = self.ov_table.rowCount()
             self.ov_table.insertRow(r)
             name = QTableWidgetItem(g["label"])
@@ -308,7 +286,8 @@ class OverviewPage(Page):
             name.setFont(f)
             self.ov_table.setItem(r, 0, name)
             self.ov_table.setItem(r, 1, cell(f"{len(g['domains'])} дом.", "muted"))
-            self.ov_table.setItem(r, 2, cell(f"{len(g['override_ips'])} IP" if g["override_ips"] else "—", "muted"))
+            ip_txt = g["override_ips"][0] if g["override_ips"] else "—"
+            self.ov_table.setItem(r, 2, cell(ip_txt, "muted"))
             holder = QWidget()
             hl = QHBoxLayout(holder)
             hl.setContentsMargins(0, 0, 8, 0)
@@ -317,11 +296,7 @@ class OverviewPage(Page):
             sw.toggled.connect(lambda v, ln=g["list_name"]: self.app.toggle_group(ln, v))
             hl.addWidget(sw)
             self.ov_table.setCellWidget(r, 3, holder)
-        gcard_meta = f"{active} из {len(groups)} активны"
-        for card in self.findChildren(Card):
-            if card.meta_lbl and card.meta_lbl.text() in ("—", gcard_meta):
-                pass
-        self._set_group_meta(gcard_meta)
+        self.gcard.set_meta(f"{active} из {len(groups)} активны")
 
         # подключение
         while self.conn_body.count():
@@ -337,11 +312,12 @@ class OverviewPage(Page):
         lat_row = QWidget()
         ll = QHBoxLayout(lat_row)
         ll.setContentsMargins(0, 0, 0, 0)
-        ll.addWidget(L("Задержка:", "muted"))
+        ll.addWidget(L("Отклик API:", "muted"))
         ll.addStretch(1)
-        ll.addWidget(L(f"{lat} мс" if lat else "—", "bigOk"))
+        ll.addWidget(L(f"{lat} мс" if lat else "—", "bigOk" if lat else "muted"))
         self.conn_body.addWidget(lat_row)
-        self.conn_body.addWidget(Equalizer())
+        eq = Equalizer(self.app.latency_history)
+        self.conn_body.addWidget(eq)
         st_row = QWidget()
         sl2 = QHBoxLayout(st_row)
         sl2.setContentsMargins(0, 0, 0, 0)
@@ -353,25 +329,17 @@ class OverviewPage(Page):
             w = self.conn_body.itemAt(i).widget()
             if w is not None:
                 w.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.dot.setStyleSheet("color: %s; font-size: 12px;" % ("#22c55e" if ok else "#ef5350"))
+        self.dot.setStyleSheet("color: %s; font-size: 12px;" % ("#22c55e" if ok else "#f87171"))
 
         # строка диагностики
         while self.strip_items.count():
             item = self.strip_items.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        ld = self.app.last_diag
-        self.strip_items.addWidget(self._strip_item("Cloudflare API", ok))
+        self.strip_items.addWidget(self._strip_item("Cloudflare API", ok, "Успешно" if ok else "Не подключено"))
         self.strip_items.addWidget(self._strip_item(
-            "Диагностика", bool(ld), f"{ld['ok']} из {ld['total']} доступны" if ld else "не запускалась"))
+            "Диагностика релеев", diag_ok, f"{ld['ok']} из {ld['total']} доступны" if ld else "не запускалась"))
         self.strip_time.setText("Обновлено: " + (ld["ts"] if ld else "—"))
-
-    def _set_group_meta(self, text):
-        for card in self.findChildren(Card):
-            if card.head is not None and card.findChildren(QLabel):
-                titles = [w.text() for w in card.findChildren(QLabel) if w.objectName() == "cardTitle"]
-                if "Доменные группы" in titles:
-                    card.set_meta(text)
 
     def _clear_layout(self, lay):
         while lay.count():
@@ -410,16 +378,14 @@ class OverviewPage(Page):
         badge = QLabel("✓" if good else "!")
         badge.setFixedSize(19, 19)
         badge.setAlignment(Qt.AlignCenter)
-        badge.setStyleSheet("background: %s; color: %s; border-radius: 6px; font-weight: 700; font-size: 10px;"
-                            % ("#123024" if good else "#301517", "#4ade80" if good else "#f87171"))
+        badge.setStyleSheet(
+            "background: %s; color: %s; border-radius: 6px; font-weight: 700; font-size: 10px;"
+            % ("#0e261a" if good else "#261013", "#34d399" if good else "#f87171")
+        )
         lay.addWidget(badge)
         lay.addWidget(L(label))
-        lay.addWidget(L(value, "ok" if good else "bad"))
+        lay.addWidget(L(value, "ok" if good else "muted"))
         return w
-
-    # вызывается из MainWindow при обновлении заголовка
-    def after_header(self):
-        pass
 
 
 # ----------------------------------------------------------------------------
@@ -437,18 +403,17 @@ class GroupsPage(Page):
         card = Card("", "", "")
         card.root.setContentsMargins(4, 4, 4, 4)
         self.table = table_base(["Группа", "Домены", "Relay IP", "Статус", ""])
-        set_cols(self.table, [None, 96, 150, 90, 44])
+        set_cols(self.table, [None, 92, 146, 86, 40])
         self.table.itemSelectionChanged.connect(self._selection)
         card.body().addWidget(self.table)
         ll.addWidget(card)
         ll.addStretch(1)
         outer.addWidget(scroll_wrap(left), 3)
 
-        # правая панель «Информация»
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 6, 16)
-        info = Card("Информация", "list")
+        info = Card("Информация о группе", "list")
         self.info_body = QVBoxLayout()
         self.info_body.setSpacing(10)
         info.body().addLayout(self.info_body)
@@ -462,7 +427,7 @@ class GroupsPage(Page):
         self.info_body.addWidget(L("Описание", "muted"))
         self.info_body.addWidget(self.i_desc)
         self.info_body.addStretch(1)
-        self.info_edit = btn("Редактировать", "secondary", self._edit_selected, "settings_slider")
+        self.info_edit = btn("Редактировать состав", "secondary", self._edit_selected, "settings_slider")
         info.body().addWidget(self.info_edit)
         rl.addWidget(info)
         rl.addStretch(1)
@@ -491,9 +456,8 @@ class GroupsPage(Page):
             sw.toggled.connect(lambda v, ln=g["list_name"]: self.app.toggle_group(ln, v))
             hl.addWidget(sw)
             self.table.setCellWidget(r, 3, holder)
-            dots = QPushButton()
+            dots = QPushButton("⋯")
             dots.setObjectName("link")
-            dots.setText("⋯")
             dots.setCursor(Qt.PointingHandCursor)
             dots.clicked.connect(lambda _=False, ln=g["list_name"]: self.app.group_menu(ln))
             self.table.setCellWidget(r, 4, dots)
@@ -504,9 +468,6 @@ class GroupsPage(Page):
         self._selection()
 
     def _badge(self, idx):
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QIcon, QPainter, QPixmap
-
         pm = QPixmap(22, 22)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -514,7 +475,7 @@ class GroupsPage(Page):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(GROUP_COLORS[idx % len(GROUP_COLORS)]))
         p.drawRoundedRect(QRectF(0, 0, 22, 22), 6, 6)
-        p.setPen(QColor("#0b1119"))
+        p.setPen(QColor("#0a0f18"))
         f = QFont("Segoe UI")
         f.setPointSize(9)
         f.setBold(True)
@@ -541,7 +502,8 @@ class GroupsPage(Page):
         self.i_desc.setText(
             f"Группа «{g['label']}»: {len(g['domains'])} доменов маршрутизируются через "
             f"{', '.join(g['override_ips']) or '—'}."
-            + ("  Пользовательская группа." if g.get("custom") else ""))
+            + (" Пользовательская группа." if g.get("custom") else "")
+        )
 
     def _info_row(self, key, value, bold=False):
         w = QWidget()
@@ -574,31 +536,21 @@ class RelaysPage(Page):
         bar = QHBoxLayout()
         bar.setSpacing(10)
         bar.addWidget(btn("Автозамена мёртвых релеев", "primary", self.app.do_heal, "shield"))
-        self.par_sw = Toggle(True)
-        par = QWidget()
-        pl = QHBoxLayout(par)
-        pl.setContentsMargins(0, 0, 0, 0)
-        pl.setSpacing(8)
-        pl.addWidget(self.par_sw)
-        pl.addWidget(L("Проверка параллельная: TCP + TLS", "muted"))
-        bar.addWidget(par)
+        bar.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
         bar.addStretch(1)
+        bar.addWidget(L("Параллельная проверка TCP + TLS", "muted"))
         outer.addLayout(bar)
 
         card = Card("", "", "")
         card.root.setContentsMargins(4, 4, 4, 4)
-        self.table = table_base(["Группа", "Текущий IP", "Заменить на", "Статус", ""])
-        set_cols(self.table, [None, 150, 210, 80, 34])
+        self.table = table_base(["Группа", "Текущий IP", "Выбор пресета", "Статус"])
+        set_cols(self.table, [None, 150, 220, 90])
         card.body().addWidget(self.table)
         outer.addWidget(card, 1)
 
-        bottom = QHBoxLayout()
-        bottom.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
-        bottom.addStretch(1)
-        outer.addLayout(bottom)
-
     def refresh(self):
         presets = [p["ip"] for p in self.app.core.RELAY_PRESETS]
+        diag_map = {r["ip"]: r["ok"] for r in (self.app.diag_results or [])}
         self.table.setRowCount(0)
         for g in self.groups:
             r = self.table.rowCount()
@@ -609,39 +561,33 @@ class RelaysPage(Page):
             f.setBold(True)
             item.setFont(f)
             self.table.setItem(r, 0, item)
+            cur = g["override_ips"][0] if g["override_ips"] else ""
             self.table.setItem(r, 1, cell(", ".join(g["override_ips"]) or "—", "muted"))
             combo = QComboBox()
             combo.addItems(presets)
-            cur = g["override_ips"][0] if g["override_ips"] else ""
             if cur in presets:
                 combo.setCurrentIndex(presets.index(cur))
             else:
                 combo.insertItem(0, cur or "—")
                 combo.setCurrentIndex(0)
             combo.currentTextChanged.connect(
-                lambda text, ln=g["list_name"], cb=combo: self._on_combo(ln, text, cb))
+                lambda text, ln=g["list_name"]: self._on_combo(ln, text))
             self.table.setCellWidget(r, 2, combo)
-            self.table.setItem(r, 3, cell("OK", "ok"))
-            arrow = QLabel("›")
-            arrow.setAlignment(Qt.AlignCenter)
-            arrow.setStyleSheet("color: #6b7a92; font-size: 16px;")
-            self.table.setCellWidget(r, 4, arrow)
+            if cur in diag_map:
+                ok_st = diag_map[cur]
+                self.table.setItem(r, 3, cell("OK" if ok_st else "Недоступен", "ok" if ok_st else "bad"))
+            else:
+                self.table.setItem(r, 3, cell("Готов", "muted"))
 
-    def _on_combo(self, list_name, text, combo):
+    def _on_combo(self, list_name, text):
         if not text or text == "—":
             return
-        if not self.app.core.is_valid_ipv4(text):
-            self.app.alert("Relay IP", "Некорректный IPv4-адрес")
-            return
-        self.cfg.relay_overrides[list_name] = [text]
-        self.cfg.save()
-        self.app.log(f"{list_name} → {text}", "ok")
+        self.app.set_relay(list_name, text)
 
     def _custom_ip(self):
         g = self.app.pick_group("Свой Relay IP")
         if not g:
             return
-        from PySide6.QtWidgets import QInputDialog
         ip, okk = QInputDialog.getText(self, "Свой Relay IP", f"IPv4 для «{g['label']}»:")
         if okk and ip.strip():
             self.app.set_relay(g["list_name"], ip.strip())
@@ -666,48 +612,48 @@ class DiagPage(Page):
         cl.setSpacing(14)
         left = QVBoxLayout()
         left.setSpacing(12)
-        self.check_card = Card("", "", "")
+        self.check_card = Card("Состояние узлов", "server")
         self.check_body = QVBoxLayout()
         self.check_body.setSpacing(10)
         self.check_card.body().addLayout(self.check_body)
         self.check_card.body().addStretch(1)
         left.addWidget(self.check_card)
+
         self.done_card = QFrame()
         self.done_card.setObjectName("card")
         dl = QHBoxLayout(self.done_card)
-        dl.setContentsMargins(18, 16, 18, 16)
-        badge = QLabel("✓")
-        badge.setFixedSize(42, 42)
-        badge.setAlignment(Qt.AlignCenter)
-        badge.setStyleSheet("background: #123024; color: #34d399; border-radius: 21px; font-size: 20px; font-weight: 700;")
-        dl.addWidget(badge)
+        dl.setContentsMargins(18, 14, 18, 14)
+        self.done_badge = QLabel("✓")
+        self.done_badge.setFixedSize(40, 40)
+        self.done_badge.setAlignment(Qt.AlignCenter)
+        dl.addWidget(self.done_badge)
         box = QVBoxLayout()
         box.setSpacing(2)
-        box.addWidget(L("Все проверки пройдены!", "bigOk"))
-        box.addWidget(L("Система работает корректно", "muted"))
+        self.done_title = L("Все проверки пройдены", "bigOk")
+        self.done_sub = L("Система работает корректно", "muted")
+        box.addWidget(self.done_title)
+        box.addWidget(self.done_sub)
         dl.addLayout(box)
         dl.addStretch(1)
         left.addWidget(self.done_card)
-        left.addWidget(btn("Повторить проверку", "primary", self.app.do_diagnose, "refresh"))
+        left.addWidget(btn("Запустить проверку", "primary", self.app.do_diagnose, "refresh"))
         left.addStretch(1)
         cl.addLayout(left, 3)
 
         right = QVBoxLayout()
         right.setSpacing(12)
-        res = Card("Результаты", "activity")
+        res = Card("Сводка", "activity")
         self.res_body = QVBoxLayout()
         self.res_body.setSpacing(8)
         res.body().addLayout(self.res_body)
         right.addWidget(res)
-        chart = Card("Задержка (мс)", "activity")
+
+        chart = Card("Задержка отклика (мс)", "activity")
         self.chart = Sparkline(color="#8b5cf6")
         self.chart.setFixedHeight(116)
         chart.body().addWidget(self.chart)
-        self.chart_axis = QHBoxLayout()
-        for t in ("19:30", "19:32", "19:34", "19:36"):
-            self.chart_axis.addWidget(L(t, "dim"))
-            self.chart_axis.addStretch(1)
-        chart.body().addLayout(self.chart_axis)
+        self.chart_meta = L("Запустите проверку для построения графика", "dim")
+        chart.body().addWidget(self.chart_meta)
         right.addWidget(chart)
         right.addStretch(1)
         cl.addLayout(right, 2)
@@ -727,7 +673,7 @@ class DiagPage(Page):
         graphs = QWidget()
         gl = QVBoxLayout(graphs)
         gl.setContentsMargins(0, 12, 0, 0)
-        gcard = Card("Задержка по проверкам", "activity")
+        gcard = Card("Динамика задержки по узлам (мс)", "activity")
         self.big_chart = Sparkline(color="#22c55e")
         self.big_chart.setMinimumHeight(240)
         gcard.body().addWidget(self.big_chart)
@@ -750,22 +696,24 @@ class DiagPage(Page):
                 it.widget().deleteLater()
         results = self.app.diag_results or []
         if not results:
-            self.check_body.addWidget(L("Проверка ещё не запускалась", "muted"))
+            self.check_body.addWidget(L("Проверка ещё не запускалась — нажмите «Запустить проверку»", "muted"))
         else:
             for r in results:
                 row = QWidget()
                 rl = QHBoxLayout(row)
-                rl.setContentsMargins(0, 0, 0, 0)
+                rl.setContentsMargins(0, 2, 0, 2)
                 rl.setSpacing(10)
                 badge = QLabel("✓" if r["ok"] else "!")
-                badge.setFixedSize(24, 24)
+                badge.setFixedSize(22, 22)
                 badge.setAlignment(Qt.AlignCenter)
                 badge.setStyleSheet(
-                    "background: %s; color: %s; border-radius: 12px; font-weight: 700; font-size: 12px;"
-                    % ("#123024" if r["ok"] else "#301517", "#34d399" if r["ok"] else "#f87171"))
+                    "background: %s; color: %s; border-radius: 11px; font-weight: 700; font-size: 11px;"
+                    % ("#0e261a" if r["ok"] else "#261013", "#34d399" if r["ok"] else "#f87171")
+                )
                 rl.addWidget(badge)
                 rl.addWidget(L(f"{r['label']} — {r['ip']}"), 1)
-                rl.addWidget(L(r["host"] or "—", "dim"))
+                ms_txt = f"{r['ms']} мс · {r['host']}" if r.get("ok") and "ms" in r else (r["host"] or "—")
+                rl.addWidget(L(ms_txt, "dim"))
                 self.check_body.addWidget(row)
 
         while self.res_body.count():
@@ -778,8 +726,8 @@ class DiagPage(Page):
             ("DNS Gateway", "Доступен" if ok else "Недоступен", ok),
             ("Relay IP", (f"{ld.get('ok', 0)} из {ld.get('total', 0)} доступны" if ld else "нет данных"),
              bool(ld) and ld.get("ok") == ld.get("total")),
-            ("Средняя задержка", (f"{self.conn.get('api_latency_ms')} мс"
-                                  if self.conn.get("api_latency_ms") else "—"), ok),
+            ("Отклик API", (f"{self.conn.get('api_latency_ms')} мс"
+                            if self.conn.get("api_latency_ms") else "—"), ok),
             ("Статус Cloudflare", "Работает" if ok else "Нет связи", ok),
         ]
         for label, value, good in rows:
@@ -788,16 +736,42 @@ class DiagPage(Page):
             rl.setContentsMargins(0, 2, 0, 2)
             rl.addWidget(L(label, "muted"))
             rl.addStretch(1)
-            rl.addWidget(L(value, "ok" if good else "bad"))
+            rl.addWidget(L(value, "ok" if good else "muted"))
             self.res_body.addWidget(row)
 
-        done = bool(results) and all(r["ok"] for r in results)
+        all_good = bool(results) and all(r["ok"] for r in results)
         self.done_card.setVisible(bool(results))
-        self.done_card.setStyleSheet("QFrame#card { background: #0e1f19; border: 1px solid #1b3c2c; border-radius: 14px; }")
         if results:
+            if all_good:
+                self.done_badge.setText("✓")
+                self.done_badge.setStyleSheet(
+                    "background: #0e261a; color: #34d399; border-radius: 20px; font-size: 18px; font-weight: 700;"
+                )
+                self.done_title.setText("Все проверки пройдены")
+                self.done_title.setObjectName("bigOk")
+                self.done_sub.setText("Все активные Relay IP отвечают штатно")
+                self.done_card.setStyleSheet(
+                    "QFrame#card { background: #0d1f18; border: 1px solid #1b4230; border-radius: 14px; }"
+                )
+            else:
+                self.done_badge.setText("!")
+                self.done_badge.setStyleSheet(
+                    "background: #261013; color: #f87171; border-radius: 20px; font-size: 18px; font-weight: 700;"
+                )
+                self.done_title.setText("Обнаружены недоступные узлы")
+                self.done_title.setObjectName("bad")
+                self.done_sub.setText("Выполните автозамену мёртвых релеев в разделе «Relay IP»")
+                self.done_card.setStyleSheet(
+                    "QFrame#card { background: #201014; border: 1px solid #4a1e24; border-radius: 14px; }"
+                )
+            self.done_title.style().unpolish(self.done_title)
+            self.done_title.style().polish(self.done_title)
+
             lat = self.app.latency_history or []
-            self.chart.set_data(lat or [12, 20, 16, 28, 22, 30, 24, 34])
-            self.big_chart.set_data(lat or [12, 20, 16, 28, 22, 30, 24, 34])
+            self.chart.set_data(lat)
+            self.big_chart.set_data(lat)
+            if lat:
+                self.chart_meta.setText(f"Мин: {min(lat)} мс · Среднее: {sum(lat)//len(lat)} мс · Макс: {max(lat)} мс")
 
 
 # ----------------------------------------------------------------------------
@@ -816,7 +790,7 @@ class ProfilePage(Page):
         head = QHBoxLayout()
         head.setSpacing(12)
         logo = QLabel()
-        logo.setPixmap(Icon("cloud", C["orange"], 40).pixmap())
+        logo.setPixmap(Icon("cloud", C["orange"], 38).pixmap())
         head.addWidget(logo)
         names = QVBoxLayout()
         names.setSpacing(2)
@@ -829,14 +803,14 @@ class ProfilePage(Page):
         acc.body().addWidget(hline())
         self.acc_id = self._row("Account ID", "—")
         acc.body().addWidget(self.acc_id)
-        acc.body().addWidget(self._row("План", "Free"))
+        acc.body().addWidget(self._row("Тарифный план", "Free"))
         acc.body().addStretch(1)
-        link = btn("Перейти в панель Cloudflare ↗", "link", self._open_panel)
+        link = btn("Открыть панель Cloudflare ↗", "link", self._open_panel)
         acc.body().addWidget(link)
         row.addWidget(acc, 1)
 
         tok = Card("API Token", "shield")
-        tok.body().addWidget(L("Токен нужен для доступа к вашему аккаунту в Cloudflare Zero Trust.", "muted", wrap=320))
+        tok.body().addWidget(L("Токену требуются права Account → Zero Trust → Edit.", "muted", wrap=340))
         rowt = QHBoxLayout()
         rowt.setSpacing(8)
         self.token_edit = QLineEdit()
@@ -854,7 +828,7 @@ class ProfilePage(Page):
         brows.setSpacing(8)
         brows.addWidget(btn("Сохранить", "primary", self._save))
         brows.addWidget(btn("Проверить", "secondary", self._verify))
-        brows.addWidget(btn("Сбросить", "secondary", self._reset))
+        brows.addWidget(btn("Сбросить", "danger", self._reset))
         tok.body().addLayout(brows)
         tok.body().addStretch(1)
         row.addWidget(tok, 1)
@@ -865,8 +839,8 @@ class ProfilePage(Page):
         nl = QHBoxLayout(note)
         nl.setContentsMargins(16, 12, 16, 12)
         nl.setSpacing(10)
-        nl.addWidget(Icon("shield", "#60a5fa", 17))
-        nl.addWidget(L("Храните токен в безопасном месте. Никогда не делитесь им с другими.", "muted"))
+        nl.addWidget(Icon("shield", "#3b82f6", 17))
+        nl.addWidget(L("Ключи хранятся локально в ~/.cloudflare_dns_setup/config.json и никуда не передаются, кроме API Cloudflare.", "muted"))
         nl.addStretch(1)
         outer.addWidget(note)
         outer.addStretch(1)
@@ -888,8 +862,6 @@ class ProfilePage(Page):
         self.token_edit.setEchoMode(mode)
 
     def _open_panel(self):
-        from PySide6.QtGui import QDesktopServices
-        from PySide6.QtCore import QUrl
         QDesktopServices.openUrl(QUrl("https://one.dash.cloudflare.com/"))
 
     def _save(self):
@@ -899,7 +871,6 @@ class ProfilePage(Page):
             self.app.alert("Профиль", "Вставьте API Token")
             return
         if not account:
-            from PySide6.QtWidgets import QInputDialog
             account, okk = QInputDialog.getText(self, "Account ID", "Account ID (32 символа):")
             if not okk or not account.strip():
                 return
@@ -951,7 +922,7 @@ class SettingsPage(Page):
         side = QVBoxLayout()
         side.setSpacing(12)
         about = Card("", "", "")
-        about.body().addWidget(Icon("cloud", C["orange"], 48), 0, Qt.AlignHCenter)
+        about.body().addWidget(Icon("cloud", C["orange"], 44), 0, Qt.AlignHCenter)
         t = L("Cloudflare DNS Manager", "cardTitle")
         t.setAlignment(Qt.AlignCenter)
         about.body().addWidget(t)
@@ -961,7 +932,7 @@ class SettingsPage(Page):
         self.ver_lbl = L("Версия: —", "muted")
         self.ver_lbl.setAlignment(Qt.AlignCenter)
         about.body().addWidget(self.ver_lbl)
-        c = L("© 2025", "dim")
+        c = L("© 2026 xcxpellx", "dim")
         c.setAlignment(Qt.AlignCenter)
         about.body().addWidget(c)
         about.body().addWidget(btn("Проверить обновления", "secondary", self.app.check_updates, "refresh"))

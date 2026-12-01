@@ -9,12 +9,12 @@ import traceback
 
 from PySide6.QtCore import (QEasingCurve, QObject, QPointF, QPropertyAnimation, QRectF,
                             QSize, Qt, Property, Signal)
-from PySide6.QtGui import (QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen,
-                           QPolygonF)
+from PySide6.QtGui import (QBrush, QColor, QGuiApplication, QLinearGradient, QPainter,
+                           QPainterPath, QPen)
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from cf_qt_style import C, Icon, paint_icon
+from cf_qt_style import C, Icon
 
 
 # ----------------------------------------------------------------------------
@@ -57,7 +57,7 @@ class Toggle(QAbstractButton):
         w, h = self.width(), self.height()
         r = h / 2
         track_on = QColor(C["green"])
-        track_off = QColor("#2a3446")
+        track_off = QColor("#253042")
         track = QColor(
             int(track_off.red() + (track_on.red() - track_off.red()) * self._pos),
             int(track_off.green() + (track_on.green() - track_off.green()) * self._pos),
@@ -76,9 +76,9 @@ class Toggle(QAbstractButton):
 # Мини-графики
 # ----------------------------------------------------------------------------
 class Sparkline(QWidget):
-    def __init__(self, data=None, color: str = "#a855f7", fill: bool = True, parent=None):
+    def __init__(self, data=None, color: str = "#8b5cf6", fill: bool = True, parent=None):
         super().__init__(parent)
-        self.data = list(data or [12, 18, 14, 26, 22, 34, 28, 40, 33, 46, 38, 52])
+        self.data = list(data or [])
         self.color = color
         self.fill = fill
         self.setMinimumHeight(46)
@@ -89,12 +89,18 @@ class Sparkline(QWidget):
         self.update()
 
     def paintEvent(self, _e):
-        if len(self.data) < 2:
-            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
-        pad = 3
+        if len(self.data) < 2:
+            pen = QPen(QColor("#1f2b3f"))
+            pen.setWidthF(1.5)
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(6, h / 2), QPointF(w - 6, h / 2))
+            return
+
+        pad = 4
         lo, hi = min(self.data), max(self.data)
         span = (hi - lo) or 1
         pts = []
@@ -112,47 +118,54 @@ class Sparkline(QWidget):
             area.closeSubpath()
             grad = QLinearGradient(0, 0, 0, h)
             c1 = QColor(self.color)
-            c1.setAlpha(70)
+            c1.setAlpha(65)
             c2 = QColor(self.color)
             c2.setAlpha(0)
             grad.setColorAt(0, c1)
             grad.setColorAt(1, c2)
             p.fillPath(area, QBrush(grad))
         pen = QPen(QColor(self.color))
-        pen.setWidthF(1.8)
+        pen.setWidthF(2.0)
         pen.setJoinStyle(Qt.RoundJoin)
         p.setPen(pen)
         p.drawPath(path)
 
 
 class Equalizer(QWidget):
-    """Небольшой «эквалайзер» из зелёных столбиков (декор карточки задержки)."""
+    """Индикатор стабильности отклика (полоски задержки)."""
 
     def __init__(self, bars=None, color: str = "#22c55e", parent=None):
         super().__init__(parent)
-        self.bars = bars or [8, 12, 18, 10, 22, 14, 26, 12, 20, 16, 24, 11, 19, 13]
+        self.bars = list(bars or [])
         self.color = color
-        self.setMinimumHeight(26)
+        self.setMinimumHeight(24)
+
+    def set_bars(self, bars):
+        self.bars = list(bars or [])
+        self.update()
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
-        n = len(self.bars)
-        gap = 3
-        bw = max(2.0, (w - gap * (n - 1)) / n)
-        col = QColor(self.color)
-        for i, v in enumerate(self.bars):
-            bh = h * v / max(self.bars)
-            col.setAlpha(150 + int(90 * v / max(self.bars)))
+        values = self.bars if self.bars else [6, 8, 7, 9, 8, 10, 7, 9, 8, 10, 9, 8]
+        n = len(values)
+        gap = 4
+        bw = max(3.0, (w - gap * (n - 1)) / n)
+        col = QColor(self.color if self.bars else "#263348")
+        mx = max(values) or 1
+        for i, v in enumerate(values):
+            bh = max(4.0, h * v / mx)
+            if self.bars:
+                col.setAlpha(140 + int(100 * v / mx))
             p.setPen(Qt.NoPen)
             p.setBrush(col)
             x = i * (bw + gap)
-            p.drawRoundedRect(QRectF(x, h - bh, bw, bh), 1.2, 1.2)
+            p.drawRoundedRect(QRectF(x, h - bh, bw, bh), 1.5, 1.5)
 
 
 class ProgressLine(QWidget):
-    def __init__(self, value: float = 0.14, color: str = "#8b5cf6", parent=None):
+    def __init__(self, value: float = 0.0, color: str = "#8b5cf6", parent=None):
         super().__init__(parent)
         self.value = value
         self.color = color
@@ -163,14 +176,15 @@ class ProgressLine(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#22304a"))
+        p.setBrush(QColor("#1e293d"))
         p.drawRoundedRect(QRectF(0, 0, w, h), h / 2, h / 2)
-        p.setBrush(QColor(self.color))
-        p.drawRoundedRect(QRectF(0, 0, max(h, w * min(1.0, self.value)), h), h / 2, h / 2)
+        if self.value > 0:
+            p.setBrush(QColor(self.color))
+            p.drawRoundedRect(QRectF(0, 0, max(h, w * min(1.0, self.value)), h), h / 2, h / 2)
 
 
 # ----------------------------------------------------------------------------
-# Карточка-статистика с декором
+# Карточка-статистика (чистая, без навязчивого фонового арта)
 # ----------------------------------------------------------------------------
 class StatCard(QFrame):
     def __init__(self, icon: str, tint: str, label: str, value: str, value_ok: bool = False,
@@ -179,26 +193,27 @@ class StatCard(QFrame):
         self.setObjectName("cardStat")
         self._tint = tint
         self._art = art
-        self._art_value = 0.14
-        self.setMinimumHeight(104)
+        self._art_value = 0.0
+        self.setMinimumHeight(96)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setContentsMargins(16, 15, 16, 15)
         lay.setSpacing(14)
 
         chip = QFrame()
-        chip.setFixedSize(48, 48)
+        chip.setFixedSize(46, 46)
         chip.setStyleSheet(
-            f"background: {self._tint_soft(tint)}; border-radius: 12px;")
+            f"background: {self._tint_soft(tint)}; border: 1px solid {self._tint_border(tint)}; border-radius: 12px;"
+        )
         cl = QVBoxLayout(chip)
         cl.setContentsMargins(0, 0, 0, 0)
-        ic = Icon(icon, tint, 24, 1.7)
+        ic = Icon(icon, tint, 22, 1.8)
         cl.addWidget(ic, 0, Qt.AlignCenter)
-        lay.addWidget(chip, 0, Qt.AlignTop)
+        lay.addWidget(chip, 0, Qt.AlignVCenter)
 
         box = QVBoxLayout()
-        box.setContentsMargins(0, 2, 0, 0)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(4)
         self.lbl = QLabel(label)
         self.lbl.setObjectName("statLabel")
@@ -206,14 +221,34 @@ class StatCard(QFrame):
         self.val.setObjectName("statValueOk" if value_ok else "statValue")
         box.addWidget(self.lbl)
         box.addWidget(self.val)
-        box.addStretch(1)
+
+        if self._art == "progress":
+            self._prog = ProgressLine(0.0, tint)
+            box.addWidget(self._prog)
+        else:
+            self._prog = None
+
         lay.addLayout(box, 1)
 
     @staticmethod
     def _tint_soft(tint: str) -> str:
-        mapping = {"#22c55e": "#0f2a1c", "#3b82f6": "#101f36",
-                   "#6366f1": "#141a35", "#8b5cf6": "#1c1430"}
-        return mapping.get(tint, "#141c2b")
+        mapping = {
+            "#22c55e": "#0e261a",
+            "#3b82f6": "#0f1e36",
+            "#6366f1": "#141834",
+            "#8b5cf6": "#1b1332",
+        }
+        return mapping.get(tint, "#131c2b")
+
+    @staticmethod
+    def _tint_border(tint: str) -> str:
+        mapping = {
+            "#22c55e": "#18422c",
+            "#3b82f6": "#1b345c",
+            "#6366f1": "#242b59",
+            "#8b5cf6": "#312259",
+        }
+        return mapping.get(tint, "#1d283b")
 
     def set_value(self, text: str, ok: bool = None):
         self.val.setText(text)
@@ -223,43 +258,10 @@ class StatCard(QFrame):
             self.val.style().polish(self.val)
 
     def set_progress(self, value: float):
-        self._art_value = value
-        self.update()
-
-    def paintEvent(self, e):
-        super().paintEvent(e)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        w, h = self.width(), self.height()
-        r = QRectF(1.5, 1.5, w - 3, h - 3)
-
-        if self._art == "spark":
-            path = QPainterPath(QPointF(w * 0.55, h * 0.78))
-            for i, (dx, dy) in enumerate(((0.60, 0.72), (0.66, 0.76), (0.72, 0.62),
-                                          (0.78, 0.66), (0.84, 0.50), (0.90, 0.56), (0.96, 0.40))):
-                path.lineTo(QPointF(w * dx, h * dy))
-            pen = QPen(QColor(34, 197, 94, 90))
-            pen.setWidthF(2)
-            p.setPen(pen)
-            p.drawPath(path)
-        elif self._art == "people":
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(59, 130, 246, 34))
-            for cx, cy, rr in ((0.72, 0.62, 13), (0.83, 0.70, 11), (0.62, 0.72, 10)):
-                p.drawEllipse(QPointF(w * cx, h * cy), rr, rr)
-                p.drawRoundedRect(QRectF(w * cx - rr * 1.5, h * cy + rr * 0.6, rr * 3, rr * 2.2), 5, 5)
-        elif self._art == "bars":
-            p.setPen(Qt.NoPen)
-            for i, v in enumerate((0.30, 0.48, 0.36, 0.62, 0.44, 0.78)):
-                hh = h * v * 0.7
-                p.setBrush(QColor(99, 102, 241, 60 + i * 8))
-                p.drawRoundedRect(QRectF(w * (0.66 + i * 0.05), h - 18 - hh * 0.4, 7, hh * 0.4), 2, 2)
-        elif self._art == "progress":
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#1f2b42"))
-            p.drawRoundedRect(QRectF(w * 0.55, h - 22, w * 0.38, 5), 2.5, 2.5)
-            p.setBrush(QColor(self._tint))
-            p.drawRoundedRect(QRectF(w * 0.55, h - 22, w * 0.38 * self._art_value, 5), 2.5, 2.5)
+        self._art_value = max(0.0, min(1.0, float(value)))
+        if self._prog is not None:
+            self._prog.value = self._art_value
+            self._prog.update()
 
 
 # ----------------------------------------------------------------------------
@@ -279,7 +281,7 @@ class Card(QFrame):
             self.head = QHBoxLayout()
             self.head.setSpacing(10)
             if icon:
-                self.head.addWidget(Icon(icon, "#8b97ad", 19))
+                self.head.addWidget(Icon(icon, "#8b98ae", 18))
             lbl = QLabel(title)
             lbl.setObjectName("cardTitle")
             self.head.addWidget(lbl)
@@ -350,5 +352,4 @@ class Task(QObject):
 
 
 def copy_text(widget: QWidget, text: str):
-    from PySide6.QtGui import QGuiApplication
     QGuiApplication.clipboard().setText(text or "")
