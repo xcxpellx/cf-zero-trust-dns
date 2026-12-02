@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.8.2"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -348,7 +348,7 @@ DEFAULT_DOMAIN_GROUPS = [
         "rule_name": "Claude AI Override",
         "label": "Claude (Anthropic)",
         "domains": CLAUDE_DOMAINS,
-        "override_ips": ["31.58.216.201"],
+        "override_ips": ["109.120.187.249"],
         "default_enabled": True,
         "probe_domain": "claude.com",
     },
@@ -357,7 +357,7 @@ DEFAULT_DOMAIN_GROUPS = [
         "rule_name": "Grok & xAI Override",
         "label": "Grok / xAI",
         "domains": GROK_XAI_DOMAINS,
-        "override_ips": ["31.58.216.201"],
+        "override_ips": ["109.120.187.249"],
         "default_enabled": True,
         "probe_domain": "grok.com",
     },
@@ -366,7 +366,7 @@ DEFAULT_DOMAIN_GROUPS = [
         "rule_name": "OpenAI Backend Override",
         "label": "OpenAI (ChatGPT & API)",
         "domains": OPENAI_DOMAINS,
-        "override_ips": ["31.58.216.201"],
+        "override_ips": ["109.120.187.249"],
         "default_enabled": True,
         "probe_domain": "chatgpt.com",
     },
@@ -384,7 +384,7 @@ DEFAULT_DOMAIN_GROUPS = [
         "rule_name": "Other AI Services Override",
         "label": "AI-IDE и ассистенты (Cursor, Windsurf, Perplexity, ElevenLabs...)",
         "domains": OTHER_AI_DOMAINS,
-        "override_ips": ["31.58.216.201"],
+        "override_ips": ["109.120.187.249"],
         "default_enabled": True,
         "probe_domain": "cursor.com",
     },
@@ -402,7 +402,7 @@ DEFAULT_DOMAIN_GROUPS = [
         "rule_name": "Geo Blocked Services Override",
         "label": "Зарубежные сервисы (Strava, DeepL, Miro, Linear, Wise...)",
         "domains": GEO_DOMAINS,
-        "override_ips": ["31.58.216.201"],
+        "override_ips": ["91.108.243.78"],
         "default_enabled": True,
         "probe_domain": "strava.com",
     },
@@ -431,11 +431,6 @@ DOMAIN_GROUPS = DEFAULT_DOMAIN_GROUPS
 
 # Проверенные альтернативные Relay IP для выбора в меню редактирования
 RELAY_PRESETS = [
-    {
-        "ip": "31.58.216.201",
-        "label": "Основной быстрый SNI-релей (Claude, Grok, ChatGPT, Gemini, Cursor, Geo, Spotify)",
-        "kind": "sni",
-    },
     {
         "ip": "109.120.187.249",
         "label": "SNI-релей #2 (Gemini, Civitai, AI Media & Dev, Claude, ChatGPT, Spotify)",
@@ -2135,6 +2130,8 @@ HELP_TEXT = """Cloudflare DNS Manager — Zero Trust DNS
   setup_cf_dns.py --serve --port 8080   веб-панель на заданном порту
   setup_cf_dns.py --no-browser   не открывать браузер (с --serve)
   setup_cf_dns.py --refresh-relays   собрать и проверить пул Relay IP, записать живые в data/relays.json
+  setup_cf_dns.py --install-task [--at 04:00]   ежедневная проверка пула в планировщике Windows
+  setup_cf_dns.py --remove-task  убрать задачу из планировщика
   setup_cf_dns.py --version      показать версию
   setup_cf_dns.py --help         эта справка
 """
@@ -2162,7 +2159,8 @@ def main():
 
     args = sys.argv[1:]
     if "--help" in args or "-h" in args or "--version" in args or "-V" in args \
-            or "--cli" in args or "-c" in args or "--refresh-relays" in args:
+            or "--cli" in args or "-c" in args or "--refresh-relays" in args \
+            or "--install-task" in args or "--remove-task" in args:
         _attach_parent_console()
     init_console()
 
@@ -2185,6 +2183,23 @@ def main():
             cf_relays.main()
         except Exception as e:  # noqa: BLE001
             print(f"[!] Не удалось обновить пул релеев: {e}")
+        return
+
+    # Ежедневная проверка пула через планировщик Windows
+    if "--install-task" in args or "--remove-task" in args:
+        try:
+            import cf_relays
+            if "--remove-task" in args:
+                ok, msg = cf_relays.remove_task()
+            else:
+                at = "04:00"
+                for i, arg in enumerate(args):
+                    if arg == "--at" and i + 1 < len(args):
+                        at = args[i + 1]
+                ok, msg = cf_relays.install_task(at)
+            print(("[+] " if ok else "[!] ") + (msg or "готово"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] Не удалось настроить задачу: {e}")
         return
 
     # Опциональная веб-панель

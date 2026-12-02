@@ -11,6 +11,9 @@
 import importlib
 import json
 import re
+import socket
+import ssl
+import subprocess
 import sys
 import time
 import urllib.request
@@ -21,6 +24,7 @@ MAX_AGE_HOURS = 24
 PROBE_TIMEOUT = 4.0
 RETRY_TIMEOUT = 6.0
 WORKERS = 32
+NL = "\r\n"
 MIN_LIVE_PRESETS = 2
 
 SOURCES = [
@@ -73,9 +77,16 @@ def save_pool(pool: dict) -> None:
     path.write_text(json.dumps(pool, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def parse_hosts(text: str) -> list:
-    pairs = []
-    for line in text.splitlines():
+def parse_hosts(text: str) -> tuple:
+    """Возвращает (пары IP+домен, IP из шапки файла)."""
+    pairs, header = [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            m = re.match(r"#\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$", line)
+            if m:
+                header.append(m.group(1))
+            continue
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
@@ -87,19 +98,19 @@ def parse_hosts(text: str) -> list:
             dom = dom.lower().strip(".")
             if dom and "." in dom:
                 pairs.append((ip, dom))
-    return pairs
+    return pairs, header
 
 
-def parse_adguard(text: str) -> list:
+def parse_adguard(text: str) -> tuple:
     pairs = []
     for line in text.splitlines():
         m = ADGUARD_RE.match(line.strip())
         if m:
             pairs.append((m.group(2), m.group(1).lower()))
-    return pairs
+    return pairs, []
 
 
-def fetch_source(source: dict, timeout: float = 20.0) -> list:
+def fetch_source(source: dict, timeout: float = 20.0) -> tuple:
     req = urllib.request.Request(source["url"], headers={"User-Agent": "CloudflareDNS-RelayPool/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         text = resp.read().decode("utf-8", errors="replace")
@@ -119,9 +130,9 @@ def collect(groups: list, sources=None, existing_presets=None) -> tuple:
     candidates = {}
     for src in sources:
         try:
-            pairs = fetch_source(src)
+            pairs, header_ips = fetch_source(src)
             report.append({"name": src["name"], "ok": True, "pairs": len(pairs),
-                           "ips": len({p[0] for p in pairs})})
+                           "ips": len({p[0] for p in pairs}), "generic": len(header_ips)})
         except Exception as exc:
             report.append({"name": src["name"], "ok": False, "error": f"{type(exc).__name__}: {exc}"[:80]})
             continue
@@ -131,6 +142,11 @@ def collect(groups: list, sources=None, existing_presets=None) -> tuple:
                     host = grp.get("probe_domain") or grp["domains"][0]
                     candidates[(ip, host)] = {"label": grp["label"], "kind": "sni"}
                     break
+        # IP из шапки принадлежат самому сервису: это универсальные узлы, их проверяем на всех доменах.
+        for ip in header_ips:
+            for grp in groups:
+                host = grp.get("probe_domain") or grp["domains"][0]
+                candidates.setdefault((ip, host), {"label": "Универсальный узел", "kind": "sni"})
 
     # Текущие пресеты проверяем по всем probe-доменам: они универсальные.
     for preset in (existing_presets or []):
@@ -146,22 +162,74 @@ def collect(groups: list, sources=None, existing_presets=None) -> tuple:
     return candidates, report
 
 
+def _http_status(ip: str, host: str, timeout: float) -> tuple:
+    """TCP + TLS с нужным SNI + GET. Возвращает (код ответа, первая строка, мс)."""
+    ctx = ssl.create_default_context()
+    t0 = time.time()
+    with socket.create_connection((ip, 443), timeout=timeout) as sock:
+        with ctx.wrap_socket(sock, server_hostname=host) as ss:
+            ss.settimeout(timeout)
+            head = [
+                "GET / HTTP/1.1",
+                f"Host: {host}",
+                "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Range: bytes=0-0",
+                "Connection: close",
+                "",
+                "",
+            ]
+            ss.sendall(NL.join(head).encode("ascii"))
+            first = ss.recv(160).split(NL.encode())[0].decode("latin1", "ignore").strip()
+    ms = int((time.time() - t0) * 1000)
+    m = re.match(r"HTTP/\d(?:\.\d)?\s+(\d{3})", first)
+    return (int(m.group(1)) if m else 0), first, ms
+
+
+def _baseline(host: str, cache: dict) -> int:
+    """Какой код отдаёт домен при прямом подключении. 0, если проверить нельзя."""
+    if host in cache:
+        return cache[host]
+    status = 0
+    try:
+        infos = socket.getaddrinfo(host, 443, socket.AF_INET)
+    except Exception:
+        infos = []
+    for info in infos[:3]:
+        try:
+            status, _, _ = _http_status(info[4][0], host, PROBE_TIMEOUT)
+        except Exception:
+            continue
+        if status:
+            break
+    cache[host] = status
+    return status
+
+
 def probe_pairs(candidates: dict) -> list:
-    core = _load_core()
+    baselines = {}
 
     def work(item):
         (ip, host), meta = item
         label = meta.get("label") or host
         kind = meta.get("kind") or "sni"
-        ok, info = core.probe_tls_endpoint(ip, host, PROBE_TIMEOUT)
-        if not ok:
-            ok, info = core.probe_tls_endpoint(ip, host, RETRY_TIMEOUT)
-        ms = None
-        m = re.search(r"\((\d+)\s*мс\)", info or "")
-        if m:
-            ms = int(m.group(1))
+        status, first, ms = 0, "", None
+        try:
+            status, first, ms = _http_status(ip, host, PROBE_TIMEOUT)
+        except Exception as exc:
+            first = f"{type(exc).__name__}"
+        if not status:
+            try:
+                status, first, ms = _http_status(ip, host, RETRY_TIMEOUT)
+            except Exception as exc:
+                first = f"{type(exc).__name__}"
+
+        base = _baseline(host, baselines)
+        # 2xx/3xx рабочие. 403/401 принимаем только если домен и напрямую так отвечает.
+        ok = bool(status) and (200 <= status < 400 or (base and status == base))
+        info = f"{first or 'нет ответа'} ({ms} мс)" if status else (first or "нет ответа")
         return {"ip": ip, "host": host, "label": label, "kind": kind,
-                "ok": bool(ok), "info": info, "ms": ms}
+                "ok": bool(ok), "status": status, "base": base, "info": info, "ms": ms}
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         return list(pool.map(work, candidates.items()))
@@ -180,11 +248,14 @@ def update_pool(pool: dict, results: list) -> dict:
         else:
             entry["fails"] = int(entry.get("fails", 0)) + 1
             entry["last_error"] = r["info"][:80]
+            entry.setdefault("fail_hosts", {})[r["host"]] = now
+            # Пара больше не считается живой: иначе старый успех воскресит её при старте.
+            entry.get("ok_hosts", {}).pop(r["host"], None)
     return pool
 
 
-def live_presets(pool: dict, max_age_hours: int = MAX_AGE_HOURS) -> list:
-    cutoff = int(time.time()) - max_age_hours * 3600
+def live_presets(pool: dict, max_age_hours: int = MAX_AGE_HOURS, min_ts: int = 0) -> list:
+    cutoff = max(int(time.time()) - max_age_hours * 3600, int(min_ts))
     presets = []
     for ip, entry in (pool.get("entries") or {}).items():
         fresh = [(host, meta) for host, meta in (entry.get("ok_hosts") or {}).items()
@@ -261,6 +332,7 @@ def refresh(groups: list | None = None, write: bool = True, verbose: bool = True
                 print(f"  [src] {src['name']}: ошибка {src['error']}")
         print(f"  [*] К проверке: {len(candidates)} пар (IP + probe-домен)")
 
+    started = int(time.time()) - 1
     results = probe_pairs(candidates)
     ok = [r for r in results if r["ok"]]
     if verbose:
@@ -268,7 +340,7 @@ def refresh(groups: list | None = None, write: bool = True, verbose: bool = True
 
     pool = update_pool(load_pool(), results)
     save_pool(pool)
-    presets = live_presets(pool)
+    presets = live_presets(pool, min_ts=started)
 
     written = False
     if write:
@@ -286,6 +358,51 @@ def refresh(groups: list | None = None, write: bool = True, verbose: bool = True
 
     return {"candidates": len(candidates), "results": results, "ok": len(ok),
             "presets": presets, "written": written, "sources": report}
+
+
+TASK_NAME = "CloudflareDNS Relay Pool"
+
+
+def _launcher() -> str:
+    """pythonw для оконного запуска из исходников, exe для сборки."""
+    if getattr(sys, "frozen", False):
+        return sys.executable
+    exe = Path(sys.executable)
+    windowed = exe.with_name("pythonw.exe")
+    return str(windowed if windowed.exists() else exe)
+
+
+def task_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --refresh-relays'
+    script = Path(__file__).resolve().parent / "setup_cf_dns.py"
+    return f'"{_launcher()}" "{script}" --refresh-relays'
+
+
+def _wrapper_path() -> Path:
+    return Path.home() / ".cloudflare_dns_setup" / "refresh-relays.cmd"
+
+
+def install_task(at: str = "04:00") -> tuple:
+    """Регистрирует ежедневную проверку пула в планировщике Windows."""
+    if sys.platform != "win32":
+        return False, "планировщик доступен только на Windows"
+    wrapper = _wrapper_path()
+    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    wrapper.write_text("@echo off\r\n" + task_command() + "\r\n", encoding="utf-8")
+    proc = subprocess.run(
+        ["schtasks", "/Create", "/TN", TASK_NAME, "/TR", str(wrapper),
+         "/SC", "DAILY", "/ST", at, "/F"],
+        capture_output=True, text=True, encoding="cp866", errors="replace")
+    return proc.returncode == 0, (proc.stdout or proc.stderr).strip()
+
+
+def remove_task() -> tuple:
+    if sys.platform != "win32":
+        return False, "планировщик доступен только на Windows"
+    proc = subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"],
+                          capture_output=True, text=True, encoding="cp866", errors="replace")
+    return proc.returncode == 0, (proc.stdout or proc.stderr).strip()
 
 
 def main() -> int:

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-02",
   "groups": [
     {
       "list_name": "Claude_Domains",
@@ -13,7 +13,7 @@
         "claudeusercontent.com"
       ],
       "override_ips": [
-        "31.58.216.201"
+        "109.120.187.249"
       ],
       "default_enabled": true,
       "probe_domain": "claude.com"
@@ -34,7 +34,7 @@
         "assets.x.ai"
       ],
       "override_ips": [
-        "31.58.216.201"
+        "109.120.187.249"
       ],
       "default_enabled": true,
       "probe_domain": "grok.com"
@@ -56,7 +56,7 @@
         "oaiusercontent.com"
       ],
       "override_ips": [
-        "31.58.216.201"
+        "109.120.187.249"
       ],
       "default_enabled": true,
       "probe_domain": "chatgpt.com"
@@ -131,7 +131,7 @@
         "pi.ai"
       ],
       "override_ips": [
-        "31.58.216.201"
+        "109.120.187.249"
       ],
       "default_enabled": true,
       "probe_domain": "cursor.com"
@@ -214,7 +214,7 @@
         "lego.com"
       ],
       "override_ips": [
-        "31.58.216.201"
+        "91.108.243.78"
       ],
       "default_enabled": true,
       "probe_domain": "strava.com"
