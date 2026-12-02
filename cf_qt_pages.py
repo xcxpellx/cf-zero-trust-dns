@@ -698,8 +698,12 @@ class RelaysPage(Page):
         bar.setSpacing(10)
         bar.addWidget(self.app.track(
             "heal", btn("Автозамена мёртвых релеев", "primary", self.app.do_heal, "shield")))
+        bar.addWidget(self.app.track(
+            "pool", btn("Обновить пул релеев", "secondary", self.app.do_refresh_pool, "refresh")))
         bar.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
         bar.addStretch(1)
+        self.pool_lbl = L("", "muted")
+        bar.addWidget(self.pool_lbl)
         bar.addWidget(self.app.track(
             "diag", btn("Проверить все IP", "secondary", self.app.do_diagnose, "activity")))
         bar.addWidget(L("Параллельная проверка TCP + TLS", "muted"))
@@ -719,6 +723,7 @@ class RelaysPage(Page):
     def refresh(self):
         presets = [p["ip"] for p in self.app.core.RELAY_PRESETS]
         diag_map = {r["ip"]: r["ok"] for r in (self.app.diag_results or [])}
+        self._update_pool_label(len(presets))
         self.table.setRowCount(0)
         for g in self.groups:
             r = self.table.rowCount()
@@ -756,6 +761,19 @@ class RelaysPage(Page):
 
         self.table.setFixedHeight(max(1, self.table.rowCount()) * 50 + 38)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def _update_pool_label(self, count: int):
+        try:
+            import cf_relays
+            age = cf_relays.pool_age_hours()
+        except Exception:  # noqa: BLE001
+            age = None
+        if age is None:
+            self.pool_lbl.setText("пул ещё не собран")
+        elif age < 1:
+            self.pool_lbl.setText(f"пул: {count} адресов, проверен только что")
+        else:
+            self.pool_lbl.setText(f"пул: {count} адресов, проверен {int(age)} ч назад")
 
     def _on_combo(self, list_name, text):
         if not text or text == "—":

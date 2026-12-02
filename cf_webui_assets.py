@@ -200,6 +200,7 @@ INDEX_HTML = r"""<!doctype html>
           <svg viewBox="0 0 24 24" class="ic"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="m9 12 2 2 4-4"/></svg>
           Автозамена мёртвых релеев
         </button>
+        <button id="relay-pool" class="btn-ghost">Обновить пул релеев</button>
         <button id="relay-reset" class="btn-ghost">Сбросить все IP к значениям по умолчанию</button>
       </div>
 
@@ -966,6 +967,19 @@ async function doCfCleanup(){
 document.querySelectorAll(".nav-item").forEach(b => b.addEventListener("click", () => go(b.dataset.page)));
 $("btn-apply").addEventListener("click", doApply);
 $("relay-heal").addEventListener("click", doHeal);
+$("relay-pool").addEventListener("click", async () => {
+  const btn = $("relay-pool"), old = btn.textContent;
+  btn.disabled = true; btn.textContent = "Собираю пул…";
+  openLog();
+  try{
+    const r = await api("/api/relays/refresh");
+    log("Пул релеев: живых " + (r.presets || 0) + " из " + (r.candidates || 0) + " проверенных",
+        (r.presets ? "ok" : "bad"));
+    if (!r.presets) alert("Живых узлов не нашлось. Прежние адреса оставлены.");
+    await refresh();
+  }catch(e){ fail(e); }
+  finally{ btn.disabled = false; btn.textContent = old; }
+});
 $("relay-reset").addEventListener("click", async () => {
   if (!confirm("Сбросить все Relay IP к значениям по умолчанию?")) return;
   try{ await api("/api/relays/reset"); log("Relay IP сброшены", "ok"); await refresh(); }catch(e){ fail(e); }

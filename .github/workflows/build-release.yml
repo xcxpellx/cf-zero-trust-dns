@@ -40,6 +40,7 @@ jobs:
             --hidden-import cf_qt_style `
             --hidden-import cf_webui `
             --hidden-import cf_webui_assets `
+            --hidden-import cf_relays `
             --exclude-module tkinter `
             --exclude-module unittest `
             --exclude-module pydoc `

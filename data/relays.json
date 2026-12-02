@@ -1,36 +1,37 @@
 {
   "schema": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-02",
+  "checked_at": "2026-12-02 19:55",
   "presets": [
     {
-      "ip": "31.58.216.201",
-      "label": "Основной быстрый SNI-релей (Claude, Grok, ChatGPT, Gemini, Cursor, Geo, Spotify)",
+      "ip": "108.156.22.80",
+      "label": "Amazon CloudFront (для SoundCloud, основной) · 53 мс",
+      "kind": "cloudfront"
+    },
+    {
+      "ip": "35.186.224.24",
+      "label": "Spotify (веб-плеер и обложки) · 120 мс",
       "kind": "sni"
+    },
+    {
+      "ip": "52.84.150.39",
+      "label": "Amazon CloudFront (для SoundCloud, резервный) · 159 мс",
+      "kind": "cloudfront"
     },
     {
       "ip": "109.120.187.249",
-      "label": "SNI-релей #2 (Gemini, Civitai, AI Media & Dev, Claude, ChatGPT, Spotify)",
-      "kind": "sni"
-    },
-    {
-      "ip": "91.108.243.78",
-      "label": "Универсальный SNI-релей Bezmezhau (все AI, Civitai, Geo, Spotify)",
+      "label": "SNI-релей #2 (Gemini, Civitai, AI Media & Dev, Claude, ChatGPT, Spotify) · 229 мс",
       "kind": "sni"
     },
     {
       "ip": "217.60.179.6",
-      "label": "Резервный SNI-релей malw.link (Claude, Grok, ChatGPT, Gemini, Geo, Spotify)",
+      "label": "Резервный SNI-релей malw.link (Claude, Grok, ChatGPT, Gemini, Geo, Spotify) · 294 мс",
       "kind": "sni"
     },
     {
-      "ip": "108.156.22.80",
-      "label": "Amazon CloudFront (для SoundCloud, основной)",
-      "kind": "cloudfront"
-    },
-    {
-      "ip": "52.84.150.39",
-      "label": "Amazon CloudFront (для SoundCloud, резервный)",
-      "kind": "cloudfront"
+      "ip": "91.108.243.78",
+      "label": "Универсальный SNI-релей Bezmezhau (все AI, Civitai, Geo, Spotify) · 354 мс",
+      "kind": "sni"
     }
   ]
 }

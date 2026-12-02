@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout,
@@ -160,6 +160,7 @@ class MainWindow(QMainWindow):
         self.refresh_all()
         self.verify_connection()
         self._tick_header()
+        QTimer.singleShot(2000, self._maybe_refresh_pool)
 
     # ---------------------------------------------------------------- ui
     def _build(self):
@@ -644,6 +645,50 @@ class MainWindow(QMainWindow):
             self.refresh_all()
 
         self.run_async("heal", work, done, busy_text="Проверяю узлы…")
+
+    def do_refresh_pool(self):
+        import cf_relays
+
+        def work():
+            return cf_relays.refresh_and_apply(self.core)
+
+        def done(info):
+            presets = info.get("presets") or []
+            checked = info.get("candidates") or 0
+            self.log(f"Пул релеев: живых {len(presets)} из {checked} проверенных", "ok" if presets else "bad")
+            self.refresh_all()
+            if not presets:
+                QMessageBox.warning(self, "Пул релеев",
+                                    "Живых узлов не нашлось. Прежние адреса оставлены.")
+            else:
+                QMessageBox.information(
+                    self, "Пул релеев",
+                    f"Живых адресов: {len(presets)}.\n\n"
+                    "Примените конфигурацию, чтобы Cloudflare начал использовать новые IP.")
+
+        self.run_async("pool", work, done, busy_text="Собираю пул…")
+
+    def _maybe_refresh_pool(self):
+        try:
+            import cf_relays
+            age = cf_relays.pool_age_hours()
+        except Exception:  # noqa: BLE001
+            return
+        if age is not None and age < cf_relays.MAX_AGE_HOURS:
+            cf_relays.apply_pool_to_core(self.core)
+            self.refresh_all()
+            return
+        if not self.cfg.account_id and age is None:
+            return
+
+        def work():
+            return cf_relays.refresh_and_apply(self.core)
+
+        def done(info):
+            self.log(f"Пул релеев обновлён: живых {len(info.get('presets') or [])}", "ok")
+            self.refresh_all()
+
+        self.run_async("pool", work, done, busy_text="Проверяю пул…", dialog_errors=False)
 
     def do_diagnose(self):
         groups = self.cfg.build_groups()

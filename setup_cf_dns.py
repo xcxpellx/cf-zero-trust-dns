@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.8.1"
 GITHUB_REPO = "xcxpellx/cf-zero-trust-dns"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RAW_SCRIPT_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/setup_cf_dns.py"
@@ -2134,6 +2134,7 @@ HELP_TEXT = """Cloudflare DNS Manager — Zero Trust DNS
   setup_cf_dns.py --serve        локальная веб-панель в браузере (опционально)
   setup_cf_dns.py --serve --port 8080   веб-панель на заданном порту
   setup_cf_dns.py --no-browser   не открывать браузер (с --serve)
+  setup_cf_dns.py --refresh-relays   собрать и проверить пул Relay IP, записать живые в data/relays.json
   setup_cf_dns.py --version      показать версию
   setup_cf_dns.py --help         эта справка
 """
@@ -2161,7 +2162,7 @@ def main():
 
     args = sys.argv[1:]
     if "--help" in args or "-h" in args or "--version" in args or "-V" in args \
-            or "--cli" in args or "-c" in args:
+            or "--cli" in args or "-c" in args or "--refresh-relays" in args:
         _attach_parent_console()
     init_console()
 
@@ -2175,6 +2176,15 @@ def main():
     # Консольный режим
     if "--cli" in args or "-c" in args:
         main_cli()
+        return
+
+    # Пул живых Relay IP: сбор из источников, проверка, запись data/relays.json
+    if "--refresh-relays" in args:
+        try:
+            import cf_relays
+            cf_relays.main()
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] Не удалось обновить пул релеев: {e}")
         return
 
     # Опциональная веб-панель
