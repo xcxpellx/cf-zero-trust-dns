@@ -153,8 +153,8 @@ class MainWindow(QMainWindow):
         self._ui = self._load_ui_settings()
 
         self.setWindowTitle("Cloudflare DNS Manager — Zero Trust DNS")
-        self.resize(1380, 900)
-        self.setMinimumSize(1080, 700)
+        self.setMinimumSize(900, 600)
+        self._fit_to_screen()
         self._build()
         self.go(self.page)
         self.refresh_all()
@@ -175,6 +175,7 @@ class MainWindow(QMainWindow):
         side = QFrame()
         side.setObjectName("sidebar")
         side.setFixedWidth(252)
+        self.side = side
         sl = QVBoxLayout(side)
         sl.setContentsMargins(16, 22, 16, 16)
         sl.setSpacing(6)
@@ -234,10 +235,11 @@ class MainWindow(QMainWindow):
         tbox.setSpacing(3)
         self.title = self._lbl("Состояние DNS", "pageTitle")
         self.subtitle = self._lbl("", "pageSub")
+        self.subtitle.setWordWrap(True)
+        self.subtitle.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         tbox.addWidget(self.title)
         tbox.addWidget(self.subtitle)
-        head.addLayout(tbox)
-        head.addStretch(1)
+        head.addLayout(tbox, 1)
 
         self.pill = QLabel("проверка…")
         self.pill.setObjectName("pill")
@@ -263,6 +265,19 @@ class MainWindow(QMainWindow):
         }
         for key, _l, _i in PAGE_DEFS:
             self.stack.addWidget(self.pages[key])
+
+    def _fit_to_screen(self):
+        screen = QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+        width = min(1380, int(avail.width() * 0.92)) if avail else 1380
+        height = min(900, int(avail.height() * 0.9)) if avail else 900
+        self.resize(max(900, width), max(600, height))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        side = getattr(self, "side", None)
+        if side is not None:
+            side.setFixedWidth(210 if self.width() < 1150 else 252)
 
     @staticmethod
     def _lbl(text, obj=""):

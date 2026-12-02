@@ -82,7 +82,7 @@ def scroll_wrap(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.NoFrame)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     area.setStyleSheet("QScrollArea { background: #0b1118; border: none; }")
     page_bg(area.viewport())
     area.setWidget(inner)
@@ -184,12 +184,12 @@ class OverviewPage(Page):
         # статистика
         stats = QHBoxLayout()
         stats.setSpacing(12)
-        self.card_gateway = StatCard("shield", C["green"], "DNS Gateway", "—", True)
+        self.card_gateway = StatCard("shield", C["green"], "Gateway", "—", True)
         self.card_groups = StatCard("layers", C["blue"], "Активные группы", "—")
         self.card_relays = StatCard("server", C["indigo"], "Relay IP", "—")
-        self.card_rules = StatCard("cloud", C["violet"], "Домены в правилах", "—", art="progress")
+        self.card_rules = StatCard("cloud", C["violet"], "Домены", "—", art="progress")
         for c in (self.card_gateway, self.card_groups, self.card_relays, self.card_rules):
-            c.setMinimumWidth(190)
+            c.setMinimumWidth(150)
             stats.addWidget(c, 1)
         lay.addLayout(stats)
 
@@ -218,13 +218,15 @@ class OverviewPage(Page):
         row2 = QHBoxLayout()
         row2.setSpacing(14)
         self.gcard = Card("Доменные группы", "layers", "—")
+        self.gcard.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.ov_table = table_base(["Группа", "Домены", "Relay IP", "Статус"])
-        set_cols(self.ov_table, [None, 86, 118, 76])
-        self.ov_table.setFixedHeight(8 * 46 + 36)
+        set_cols(self.ov_table, [None, 70, 104, 70])
+        self.ov_table.setMinimumHeight(6 * 46 + 36)
+        self.ov_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.ov_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.ov_table.cellDoubleClicked.connect(lambda r, c: self.app.go("groups"))
         self.gcard.body().addWidget(self.ov_table)
-        row2.addWidget(self.gcard, 3)
+        row2.addWidget(self.gcard, 4)
 
         conn = Card("", "")
         trow = QHBoxLayout()
@@ -239,9 +241,9 @@ class OverviewPage(Page):
         self.conn_body = QVBoxLayout()
         self.conn_body.setSpacing(10)
         conn.body().addLayout(self.conn_body)
-        conn.body().addStretch(1)
-        row2.addWidget(conn, 2)
-        lay.addLayout(row2)
+        conn.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        row2.addWidget(conn, 2, Qt.AlignTop)
+        lay.addLayout(row2, 1)
 
         # последняя диагностика
         strip = QFrame()
@@ -262,7 +264,6 @@ class OverviewPage(Page):
         link = btn("Открыть журнал →", "link", self.app.show_logs)
         sl.addWidget(link)
         lay.addWidget(strip)
-        lay.addStretch(1)
 
         outer.addWidget(scroll_wrap(inner))
 
@@ -465,8 +466,10 @@ class GroupsPage(Page):
                 item.setTextAlignment(Qt.AlignCenter | Qt.AlignVCenter)
         self.table.horizontalHeaderItem(4).setText("")
         self.table.itemSelectionChanged.connect(self._selection)
-        table_card.body().addWidget(self.table)
-        page_lay.addWidget(table_card)
+        self.table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        table_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        table_card.body().addWidget(self.table, 1)
+        page_lay.addWidget(table_card, 1)
 
         # Нижняя зона: краткая информация и реальный состав выбранной группы.
         bottom = QHBoxLayout()
@@ -512,7 +515,6 @@ class GroupsPage(Page):
         bottom.addWidget(domains_card, 2)
 
         page_lay.addLayout(bottom)
-        page_lay.addStretch(1)
         outer.addWidget(scroll_wrap(inner))
 
     def refresh(self):
@@ -568,7 +570,7 @@ class GroupsPage(Page):
             if selected_name and g["list_name"] == selected_name:
                 selected_row = r
 
-        self.table.setFixedHeight(max(1, self.table.rowCount()) * 46 + 38)
+        self.table.setMinimumHeight(3 * 46 + 38)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         if self.table.rowCount():
             self.table.selectRow(selected_row if selected_row >= 0 else 0)
@@ -702,21 +704,21 @@ class RelaysPage(Page):
             "pool", btn("Обновить пул релеев", "secondary", self.app.do_refresh_pool, "refresh")))
         bar.addWidget(btn("Свой IP для группы…", "secondary", self._custom_ip))
         bar.addStretch(1)
-        self.pool_lbl = L("", "muted")
-        bar.addWidget(self.pool_lbl)
-        bar.addWidget(self.app.track(
-            "diag", btn("Проверить все IP", "secondary", self.app.do_diagnose, "activity")))
-        bar.addWidget(L("Параллельная проверка TCP + TLS", "muted"))
         lay.addLayout(bar)
 
+        self.pool_lbl = L("", "muted")
+        self.pool_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        lay.addWidget(self.pool_lbl)
+
         card = Card("", "", "")
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         card.root.setContentsMargins(4, 4, 4, 4)
         self.table = table_base(["Группа", "Текущий IP", "Выбор пресета", "Статус"])
-        set_cols(self.table, [None, 150, 230, 110])
+        set_cols(self.table, [None, 150, 240, 132])
         self.table.verticalHeader().setDefaultSectionSize(50)
-        card.body().addWidget(self.table)
-        lay.addWidget(card)
-        lay.addStretch(1)
+        self.table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        card.body().addWidget(self.table, 1)
+        lay.addWidget(card, 1)
 
         outer.addWidget(scroll_wrap(inner))
 
@@ -730,6 +732,7 @@ class RelaysPage(Page):
             self.table.insertRow(r)
             item = QTableWidgetItem(g["label"])
             item.setForeground(QColor(C["text"]))
+            item.setToolTip(g["label"])
             f = item.font()
             f.setBold(True)
             item.setFont(f)
@@ -759,8 +762,7 @@ class RelaysPage(Page):
             else:
                 self.table.setItem(r, 3, cell("Не проверялся", "muted"))
 
-        self.table.setFixedHeight(max(1, self.table.rowCount()) * 50 + 38)
-        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.table.setMinimumHeight(3 * 50 + 38)
 
     def _update_pool_label(self, count: int):
         try:
@@ -769,11 +771,13 @@ class RelaysPage(Page):
         except Exception:  # noqa: BLE001
             age = None
         if age is None:
-            self.pool_lbl.setText("пул ещё не собран")
+            text = "пул ещё не собран"
         elif age < 1:
-            self.pool_lbl.setText(f"пул: {count} адресов, проверен только что")
+            text = f"пул: {count} адресов, проверен только что"
         else:
-            self.pool_lbl.setText(f"пул: {count} адресов, проверен {int(age)} ч назад")
+            text = f"пул: {count} адресов, проверен {int(age)} ч назад"
+        self.pool_lbl.setText(text)
+        self.pool_lbl.setToolTip(text + " · параллельная проверка TCP + TLS")
 
     def _on_combo(self, list_name, text):
         if not text or text == "—":

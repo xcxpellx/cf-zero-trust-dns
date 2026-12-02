@@ -197,7 +197,7 @@ data/relays.json   # пресеты Relay IP: ip, label, kind (sni | cloudfront)
       "rule_name": "Claude AI Override",
       "label": "Claude (Anthropic)",
       "domains": ["claude.ai", "claude.com"],
-      "override_ips": ["217.60.179.6"],
+      "override_ips": ["203.0.113.10"],
       "default_enabled": true,
       "probe_domain": "claude.com"
     }
@@ -205,7 +205,7 @@ data/relays.json   # пресеты Relay IP: ip, label, kind (sni | cloudfront)
 }
 ```
 
-Пример `data/relays.json`:
+Пример `data/relays.json` (адреса в примерах — из документационных диапазонов RFC 5737):
 
 ```json
 {
@@ -213,8 +213,8 @@ data/relays.json   # пресеты Relay IP: ip, label, kind (sni | cloudfront)
   "updated": "2026-12-02",
   "checked_at": "2026-12-02 19:53",
   "presets": [
-    { "ip": "109.120.187.249", "label": "SNI-релей #2 · 229 мс", "kind": "sni" },
-    { "ip": "108.156.22.80", "label": "CloudFront (SoundCloud) · 53 мс", "kind": "cloudfront" }
+    { "ip": "203.0.113.10", "label": "SNI-релей · 229 мс", "kind": "sni" },
+    { "ip": "198.51.100.20", "label": "CloudFront (SoundCloud) · 53 мс", "kind": "cloudfront" }
   ]
 }
 ```
